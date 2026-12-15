@@ -1,0 +1,366 @@
+package com.feng.gallery
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.GridView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import kotlin.math.max
+import kotlin.math.min
+
+class Check(c: Context) : View(c) {
+    var on = false
+        set(v) {
+            field = v
+            invalidate()
+        }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    override fun onDraw(cv: Canvas) {
+        val r = min(width, height) / 2f - 2f
+        val cx = width / 2f
+        val cy = height / 2f
+        if (on) {
+            p.style = Paint.Style.FILL; p.color = BLUE
+            cv.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = r * 0.16f
+            p.strokeCap = Paint.Cap.ROUND
+            cv.drawLine(cx - r * 0.42f, cy + r * 0.02f, cx - r * 0.1f, cy + r * 0.34f, p)
+            cv.drawLine(cx - r * 0.1f, cy + r * 0.34f, cx + r * 0.46f, cy - r * 0.32f, p)
+        } else {
+            p.style = Paint.Style.FILL; p.color = 0x33000000
+            cv.drawCircle(cx, cy, r, p)
+            p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = r * 0.14f
+            cv.drawCircle(cx, cy, r, p)
+        }
+    }
+}
+
+class Cell(c: Context) : FrameLayout(c) {
+    val img = ImageView(c)
+    private val dur = c.tv("", 11f, Color.WHITE, true)
+    private val heart = IconView(c, "heart")
+    private val ring = Check(c)
+
+    init {
+        img.scaleType = ImageView.ScaleType.CENTER_CROP
+        img.setBackgroundColor(c.cCard)
+        addView(img, FrameLayout.LayoutParams(MP, MP))
+        dur.setShadowLayer(4f, 0f, 1f, Color.BLACK)
+        addView(dur, FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, c.dp(5), c.dp(3)) })
+        heart.color = Color.WHITE; heart.filled = true
+        addView(heart, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.BOTTOM or Gravity.START).apply { setMargins(c.dp(2), 0, 0, c.dp(1)) })
+        addView(ring, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, c.dp(4), c.dp(4)) })
+    }
+
+    fun bind(m: Media, selecting: Boolean, selected: Boolean) {
+        Thumbs.load(context, m, img)
+        dur.visibility = if (m.video) View.VISIBLE else View.GONE
+        dur.text = fmtDur(m.dur)
+        heart.visibility = if (Store.has("fav", m.id)) View.VISIBLE else View.GONE
+        ring.visibility = if (selecting) View.VISIBLE else View.GONE
+        ring.on = selected
+        dur.visibility = if (m.video && !selecting) View.VISIBLE else View.GONE
+        img.alpha = if (selected) 0.75f else 1f
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val s = MeasureSpec.getSize(w)
+        super.onMeasure(MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(s, MeasureSpec.EXACTLY))
+    }
+}
+
+class MediaScreen(
+    val a: MainActivity, val title: String, val isRoot: Boolean,
+    val provider: () -> List<Media>, val trashMode: Boolean = false
+) : FrameLayout(a) {
+    var items: List<Media> = emptyList()
+    val sel = LinkedHashSet<Long>()
+    var selecting = false
+    private var asc = false
+    private var type = 0
+    val stage = FrameLayout(a)
+    private val grid = GridView(a)
+    private val adapter = Adp()
+    private val scrim = View(a)
+    private val titleTv = a.tv(title, 30f, if (isRoot) Color.WHITE else a.cFg, true)
+    private val subTv = a.tv("", 13f, if (isRoot) 0xCCFFFFFF.toInt() else a.cSub, true)
+    private val empty = a.tv("No Items", 17f, a.cSub)
+    private val back = GlassBtn(a, stage, 46, 46, listOf("back"))
+    private val rightPill = GlassBtn(a, stage, 96, 46, listOf("filter", "more"))
+    private val selBtn = GlassBtn(a, stage, 84, 46, emptyList(), "Select")
+    private val selBar = FrameLayout(a)
+    private val selLabel = a.tv("Show Selected (0)", 15f, a.cFg, true)
+
+    inner class Adp : BaseAdapter() {
+        override fun getCount() = items.size
+        override fun getItem(i: Int): Any = items[i]
+        override fun getItemId(i: Int) = items[i].id
+        override fun getView(i: Int, cv: View?, p: ViewGroup?): View {
+            val cell = (cv as? Cell) ?: Cell(a)
+            val m = items[i]
+            cell.bind(m, selecting, sel.contains(m.id))
+            return cell
+        }
+    }
+
+    init {
+        setBackgroundColor(a.cBg)
+        stage.setBackgroundColor(a.cBg)
+        grid.numColumns = 5
+        grid.horizontalSpacing = a.dp(1)
+        grid.verticalSpacing = a.dp(1)
+        grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
+        grid.selector = ColorDrawable(Color.TRANSPARENT)
+        grid.setBackgroundColor(a.cBg)
+        grid.clipToPadding = false
+        grid.isVerticalScrollBarEnabled = false
+        grid.overScrollMode = View.OVER_SCROLL_NEVER
+        grid.adapter = adapter
+        grid.setOnItemClickListener { _, _, i, _ -> tap(i) }
+        grid.setOnItemLongClickListener { _, _, i, _ ->
+            if (!selecting) {
+                setSelecting(true); toggle(items[i].id)
+            }
+            true
+        }
+        grid.setOnScrollListener(object : AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
+            override fun onScroll(v: AbsListView?, f: Int, vis: Int, tot: Int) {
+                updateSub(f, vis)
+                GlassHub.kick(200)
+            }
+        })
+        stage.addView(grid, FrameLayout.LayoutParams(MP, MP))
+        addView(stage, FrameLayout.LayoutParams(MP, MP))
+        addView(empty, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
+        if (isRoot) {
+            scrim.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0))
+            addView(scrim, FrameLayout.LayoutParams(MP, a.dp(150)))
+        }
+        titleTv.setShadowLayer(if (isRoot) 6f else 0f, 0f, 1f, 0x66000000)
+        addView(titleTv, FrameLayout.LayoutParams(WC, WC).apply { leftMargin = a.dp(16) })
+        addView(subTv, FrameLayout.LayoutParams(WC, WC).apply { leftMargin = a.dp(16) })
+        if (!isRoot) {
+            addView(back, back.params(Gravity.TOP or Gravity.START, a.dp(16)))
+            back.icons[0].setOnClickListener { if (selecting) setSelecting(false) else a.pop() }
+        }
+        addView(rightPill, rightPill.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(108)))
+        addView(selBtn, selBtn.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
+        rightPill.icons[0].setOnClickListener { filterMenu() }
+        rightPill.icons[1].setOnClickListener { moreMenu() }
+        selBtn.setOnClickListener { setSelecting(!selecting) }
+        buildSelBar()
+        applyInsets()
+        refresh()
+    }
+
+    private fun buildSelBar() {
+        val g = GlassView(a)
+        g.source = stage
+        selBar.addView(g, FrameLayout.LayoutParams(MP, MP))
+        val row = LinearLayout(a)
+        row.gravity = Gravity.CENTER_VERTICAL
+        val l = IconView(a, if (trashMode) "check" else "share")
+        val r = IconView(a, "trash")
+        row.addView(l, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
+        selLabel.gravity = Gravity.CENTER
+        row.addView(selLabel, LinearLayout.LayoutParams(0, WC, 1f))
+        row.addView(r, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
+        selBar.addView(row, FrameLayout.LayoutParams(MP, MP))
+        l.setOnClickListener { if (trashMode) a.recover(chosen()) else a.share(chosen()); if (trashMode) setSelecting(false) }
+        r.setOnClickListener {
+            if (trashMode) a.deleteForever(chosen()) else a.trash(chosen())
+            setSelecting(false)
+        }
+        selLabel.setOnClickListener { showSelected() }
+        selBar.visibility = View.GONE
+        addView(selBar, FrameLayout.LayoutParams(a.dp(320), a.dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+    }
+
+    fun applyInsets() {
+        val t = a.insetT
+        grid.setPadding(0, if (isRoot) 0 else t + a.dp(124), 0, a.insetB + a.dp(110))
+        (titleTv.layoutParams as FrameLayout.LayoutParams).topMargin = if (isRoot) t + a.dp(8) else t + a.dp(62)
+        (subTv.layoutParams as FrameLayout.LayoutParams).topMargin = (if (isRoot) t + a.dp(8) else t + a.dp(62)) + a.dp(38)
+        (rightPill.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
+        (selBtn.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
+        if (!isRoot) (back.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
+        (selBar.layoutParams as FrameLayout.LayoutParams).bottomMargin = a.insetB + a.dp(24)
+        if (isRoot) scrim.layoutParams.height = t + a.dp(120)
+        requestLayout()
+    }
+
+    fun chosen(): List<Media> = items.filter { sel.contains(it.id) }
+
+    private fun tap(i: Int) {
+        if (selecting) toggle(items[i].id) else a.openViewer(items, i, false)
+    }
+
+    private fun toggle(id: Long) {
+        if (!sel.remove(id)) sel.add(id)
+        adapter.notifyDataSetChanged()
+        selLabel.text = "Show Selected (${sel.size})"
+    }
+
+    fun setSelecting(on: Boolean) {
+        selecting = on
+        if (!on) sel.clear()
+        selBtn.tv?.text = if (on) "Done" else "Select"
+        selLabel.text = "Show Selected (${sel.size})"
+        if (on) {
+            selBar.visibility = View.VISIBLE
+            selBar.alpha = 0f; selBar.translationY = a.dp(60).toFloat()
+            selBar.animate().alpha(1f).translationY(0f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+        } else {
+            selBar.animate().alpha(0f).translationY(a.dp(60).toFloat()).setDuration(200).withEndAction { selBar.visibility = View.GONE }.start()
+        }
+        a.onSelectMode(this, on)
+        adapter.notifyDataSetChanged()
+        GlassHub.kick(500)
+    }
+
+    fun refresh() {
+        val base = provider()
+        val l = when (type) {
+            1 -> base.filter { !it.video }
+            2 -> base.filter { it.video }
+            else -> base
+        }
+        items = if (asc) l.sortedBy { it.date } else l
+        val ids = items.map { it.id }.toSet()
+        sel.retainAll(ids)
+        adapter.notifyDataSetChanged()
+        empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        updateSub(grid.firstVisiblePosition, max(1, grid.childCount))
+        selLabel.text = "Show Selected (${sel.size})"
+    }
+
+    private fun updateSub(first: Int, count: Int) {
+        if (items.isEmpty()) {
+            subTv.text = ""
+            return
+        }
+        val i1 = first.coerceIn(0, items.lastIndex)
+        val i2 = (first + count - 1).coerceIn(0, items.lastIndex)
+        val d1 = items[i1].date
+        val d2 = items[i2].date
+        subTv.text = rangeText(min(d1, d2), max(d1, d2))
+    }
+
+    private fun filterMenu() {
+        showGlassMenu(a.root, stage, rightPill, listOf(
+            "Newest First" to { asc = false; refresh() },
+            "Oldest First" to { asc = true; refresh() },
+            "Photos" to { type = 1; refresh() },
+            "Videos" to { type = 2; refresh() },
+            "All Items" to { type = 0; refresh() }
+        ))
+    }
+
+    private fun moreMenu() {
+        val l = ArrayList<Pair<String, () -> Unit>>()
+        if (trashMode) {
+            l.add("Recover All" to { a.recover(items) })
+            l.add("Delete All" to { a.deleteForever(items) })
+        } else if (selecting) {
+            l.add("Favorite" to { chosen().forEach { Store.toggle("fav", it.id) }; setSelecting(false); a.refreshAll() })
+            l.add("Hide" to { Store.add("hid", chosen().map { it.id }); setSelecting(false); a.refreshAll() })
+            l.add("Add to Shared Album" to { a.pickAlbum(chosen()) { setSelecting(false) } })
+            l.add("Mark as Identity Document" to { mark("cat_id") })
+            l.add("Mark as Receipt" to { mark("cat_rec") })
+            l.add("Mark as Handwriting" to { mark("cat_hw") })
+            l.add("Mark as Illustration" to { mark("cat_ill") })
+            l.add("Select All" to { items.forEach { sel.add(it.id) }; adapter.notifyDataSetChanged(); selLabel.text = "Show Selected (${sel.size})" })
+        } else {
+            l.add("Start Slideshow" to { if (items.isNotEmpty()) a.openViewer(items, 0, true) })
+            l.add("Select" to { setSelecting(true) })
+        }
+        showGlassMenu(a.root, stage, rightPill, l)
+    }
+
+    private fun mark(k: String) {
+        Store.add(k, chosen().map { it.id })
+        a.toast("Ditandai")
+        setSelecting(false)
+        a.refreshAll()
+    }
+
+    private fun showSelected() {
+        if (sel.isEmpty()) return
+        val sheetRoot = FrameLayout(a)
+        val dim = View(a)
+        dim.setBackgroundColor(0x66000000)
+        sheetRoot.addView(dim, FrameLayout.LayoutParams(MP, MP))
+        val panel = LinearLayout(a)
+        panel.orientation = LinearLayout.VERTICAL
+        panel.background = GradientDrawable().apply {
+            setColor(a.cBg)
+            cornerRadii = floatArrayOf(a.dpf(30), a.dpf(30), a.dpf(30), a.dpf(30), 0f, 0f, 0f, 0f)
+        }
+        val head = FrameLayout(a)
+        val hv = a.tv("${sel.size} Photos Selected", 15f, a.cFg, true)
+        head.addView(hv, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
+        val ok = GlassBtn(a, panel, 46, 46, listOf("check"))
+        ok.icons[0].color = Color.WHITE
+        ok.bg.tint = 0xFF0A84FF.toInt()
+        head.addView(ok, ok.params(Gravity.END or Gravity.CENTER_VERTICAL, 0, 0, a.dp(14)))
+        panel.addView(head, LinearLayout.LayoutParams(MP, a.dp(72)))
+        var cur = chosen()
+        val g2 = GridView(a)
+        g2.numColumns = 5
+        g2.horizontalSpacing = a.dp(1)
+        g2.verticalSpacing = a.dp(1)
+        g2.stretchMode = GridView.STRETCH_COLUMN_WIDTH
+        val ad = object : BaseAdapter() {
+            override fun getCount() = cur.size
+            override fun getItem(i: Int): Any = cur[i]
+            override fun getItemId(i: Int) = cur[i].id
+            override fun getView(i: Int, cv: View?, p: ViewGroup?): View {
+                val cell = (cv as? Cell) ?: Cell(a)
+                cell.bind(cur[i], false, false)
+                return cell
+            }
+        }
+        g2.adapter = ad
+        panel.addView(g2, LinearLayout.LayoutParams(MP, 0, 1f))
+        val ds = a.tv("Deselect All", 16f, a.cFg, true)
+        ds.gravity = Gravity.CENTER
+        ds.background = GradientDrawable().apply { setColor(a.cCard); cornerRadius = a.dpf(26) }
+        panel.addView(ds, LinearLayout.LayoutParams(a.dp(170), a.dp(52)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL; topMargin = a.dp(8); bottomMargin = a.insetB + a.dp(16)
+        })
+        sheetRoot.addView(panel, FrameLayout.LayoutParams(MP, (a.resources.displayMetrics.heightPixels * 0.82f).toInt(), Gravity.BOTTOM))
+        fun close() {
+            panel.animate().translationY(panel.height.toFloat()).setDuration(240).withEndAction { removeView(sheetRoot) }.start()
+            dim.animate().alpha(0f).setDuration(240).start()
+            adapter.notifyDataSetChanged()
+            selLabel.text = "Show Selected (${sel.size})"
+        }
+        dim.setOnClickListener { close() }
+        ok.icons[0].setOnClickListener { close() }
+        ds.setOnClickListener { sel.clear(); close() }
+        g2.setOnItemClickListener { _, _, i, _ ->
+            sel.remove(cur[i].id)
+            cur = chosen()
+            hv.text = "${sel.size} Photos Selected"
+            ad.notifyDataSetChanged()
+            if (sel.isEmpty()) close()
+        }
+        addView(sheetRoot, FrameLayout.LayoutParams(MP, MP))
+        panel.post {
+            panel.translationY = panel.height.toFloat()
+            panel.animate().translationY(0f).setDuration(380).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        }
+    }
+}
