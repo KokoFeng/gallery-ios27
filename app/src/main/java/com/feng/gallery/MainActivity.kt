@@ -213,9 +213,9 @@ class MainActivity : Activity() {
         when {
             editor != null -> closeEditor()
             viewer != null -> viewer!!.onBack()
-            top is MediaScreen && top.selecting -> top.setSelecting(false)
+            top is MediaScreen && top.selecting -> top.enterSelect(false)
             top != null -> pop()
-            lib.selecting -> lib.setSelecting(false)
+            lib.selecting -> lib.enterSelect(false)
             else -> super.onBackPressed()
         }
     }

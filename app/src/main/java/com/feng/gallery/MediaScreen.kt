@@ -130,7 +130,7 @@ class MediaScreen(
         grid.setOnItemClickListener { _, _, i, _ -> tap(i) }
         grid.setOnItemLongClickListener { _, _, i, _ ->
             if (!selecting) {
-                setSelecting(true); toggle(items[i].id)
+                enterSelect(true); toggle(items[i].id)
             }
             true
         }
@@ -153,13 +153,13 @@ class MediaScreen(
         addView(subTv, FrameLayout.LayoutParams(WC, WC).apply { leftMargin = a.dp(16) })
         if (!isRoot) {
             addView(back, back.params(Gravity.TOP or Gravity.START, a.dp(16)))
-            back.icons[0].setOnClickListener { if (selecting) setSelecting(false) else a.pop() }
+            back.icons[0].setOnClickListener { if (selecting) enterSelect(false) else a.pop() }
         }
         addView(rightPill, rightPill.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(108)))
         addView(selBtn, selBtn.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
         rightPill.icons[0].setOnClickListener { filterMenu() }
         rightPill.icons[1].setOnClickListener { moreMenu() }
-        selBtn.setOnClickListener { setSelecting(!selecting) }
+        selBtn.setOnClickListener { enterSelect(!selecting) }
         buildSelBar()
         applyInsets()
         refresh()
@@ -178,10 +178,10 @@ class MediaScreen(
         row.addView(selLabel, LinearLayout.LayoutParams(0, WC, 1f))
         row.addView(r, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
         selBar.addView(row, FrameLayout.LayoutParams(MP, MP))
-        l.setOnClickListener { if (trashMode) a.recover(chosen()) else a.share(chosen()); if (trashMode) setSelecting(false) }
+        l.setOnClickListener { if (trashMode) a.recover(chosen()) else a.share(chosen()); if (trashMode) enterSelect(false) }
         r.setOnClickListener {
             if (trashMode) a.deleteForever(chosen()) else a.trash(chosen())
-            setSelecting(false)
+            enterSelect(false)
         }
         selLabel.setOnClickListener { showSelected() }
         selBar.visibility = View.GONE
@@ -213,7 +213,7 @@ class MediaScreen(
         selLabel.text = "Show Selected (${sel.size})"
     }
 
-    fun setSelecting(on: Boolean) {
+    fun enterSelect(on: Boolean) {
         selecting = on
         if (!on) sel.clear()
         selBtn.tv?.text = if (on) "Done" else "Select"
@@ -274,9 +274,9 @@ class MediaScreen(
             l.add("Recover All" to { a.recover(items) })
             l.add("Delete All" to { a.deleteForever(items) })
         } else if (selecting) {
-            l.add("Favorite" to { chosen().forEach { Store.toggle("fav", it.id) }; setSelecting(false); a.refreshAll() })
-            l.add("Hide" to { Store.add("hid", chosen().map { it.id }); setSelecting(false); a.refreshAll() })
-            l.add("Add to Shared Album" to { a.pickAlbum(chosen()) { setSelecting(false) } })
+            l.add("Favorite" to { chosen().forEach { Store.toggle("fav", it.id) }; enterSelect(false); a.refreshAll() })
+            l.add("Hide" to { Store.add("hid", chosen().map { it.id }); enterSelect(false); a.refreshAll() })
+            l.add("Add to Shared Album" to { a.pickAlbum(chosen()) { enterSelect(false) } })
             l.add("Mark as Identity Document" to { mark("cat_id") })
             l.add("Mark as Receipt" to { mark("cat_rec") })
             l.add("Mark as Handwriting" to { mark("cat_hw") })
@@ -284,7 +284,7 @@ class MediaScreen(
             l.add("Select All" to { items.forEach { sel.add(it.id) }; adapter.notifyDataSetChanged(); selLabel.text = "Show Selected (${sel.size})" })
         } else {
             l.add("Start Slideshow" to { if (items.isNotEmpty()) a.openViewer(items, 0, true) })
-            l.add("Select" to { setSelecting(true) })
+            l.add("Select" to { enterSelect(true) })
         }
         showGlassMenu(a.root, stage, rightPill, l)
     }
@@ -292,7 +292,7 @@ class MediaScreen(
     private fun mark(k: String) {
         Store.add(k, chosen().map { it.id })
         a.toast("Ditandai")
-        setSelecting(false)
+        enterSelect(false)
         a.refreshAll()
     }
 
