@@ -3,6 +3,8 @@ package com.feng.gallery
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Paint
@@ -12,8 +14,10 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.view.Gravity
 import android.view.MotionEvent
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
@@ -164,6 +168,43 @@ fun reframeBitmap(src: Bitmap, rot: Float, v: Float, hz: Float): Bitmap {
     return out
 }
 
+
+/** Adjust: exposure/brightness/contrast/saturation + filter preset (ColorMatrix). */
+fun adjustBitmap(src: Bitmap, exp: Float, bri: Float, con: Float, sat: Float, fil: Int): Bitmap {
+    val cm = ColorMatrix()
+    cm.setSaturation(max(0f, 1f + sat))
+    val e = Math.pow(2.0, exp.toDouble()).toFloat()
+    val k = (1f + con) * e
+    val t = 128f * (1f - (1f + con)) + bri * 100f
+    cm.postConcat(ColorMatrix(floatArrayOf(k, 0f, 0f, 0f, t, 0f, k, 0f, 0f, t, 0f, 0f, k, 0f, t, 0f, 0f, 0f, 1f, 0f)))
+    when (fil) {
+        1 -> cm.postConcat(ColorMatrix().apply { setSaturation(0f) })
+        2 -> {
+            cm.postConcat(ColorMatrix().apply { setSaturation(1.45f) })
+            cm.postConcat(ColorMatrix(floatArrayOf(1.1f, 0f, 0f, 0f, -8f, 0f, 1.1f, 0f, 0f, -8f, 0f, 0f, 1.1f, 0f, -8f, 0f, 0f, 0f, 1f, 0f)))
+        }
+        3 -> cm.postConcat(ColorMatrix(floatArrayOf(1.1f, 0f, 0f, 0f, 6f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 0.86f, 0f, -6f, 0f, 0f, 0f, 1f, 0f)))
+        4 -> cm.postConcat(ColorMatrix(floatArrayOf(0.88f, 0f, 0f, 0f, -4f, 0f, 1f, 0f, 0f, 0f, 0f, 0f, 1.12f, 0f, 8f, 0f, 0f, 0f, 1f, 0f)))
+    }
+    val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+    val p = Paint(Paint.FILTER_BITMAP_FLAG)
+    p.colorFilter = ColorMatrixColorFilter(cm)
+    Canvas(out).drawBitmap(src, 0f, 0f, p)
+    return out
+}
+
+fun rotateBitmap(src: Bitmap): Bitmap {
+    val m = Matrix()
+    m.postRotate(90f)
+    return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+}
+
+fun flipBitmap(src: Bitmap): Bitmap {
+    val m = Matrix()
+    m.postScale(-1f, 1f)
+    return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
+}
+
 // ---------------- UI ----------------
 
 class EditCanvas(c: Context) : View(c) {
@@ -226,8 +267,10 @@ class EditCanvas(c: Context) : View(c) {
 
 class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : FrameLayout(a) {
     private var base: Bitmap? = null
+    private var first: Bitmap? = null
     private var small: Bitmap? = null
     private val undo = ArrayList<Bitmap>()
+    private val redo = ArrayList<Bitmap>()
     private val cv = EditCanvas(a)
     private val stage = FrameLayout(a)
     private var mode = 0
@@ -235,82 +278,153 @@ class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : Frame
     private var rot = 0f
     private var vp = 0f
     private var hp = 0f
-    private val status = a.tv("Memuat…", 14f, a.cSub)
-    private val panels = Array(3) { LinearLayout(a) }
-    private val bars = ArrayList<SeekBar>()
+    private var exp = 0f
+    private var bri = 0f
+    private var con = 0f
+    private var sat = 0f
+    private var fil = 0
+    private val status = a.tv("Memuat\u2026", 14f, a.cSub)
+    private val panels = Array(4) { LinearLayout(a) }
+    private val adjBars = ArrayList<SeekBar>()
+    private val refBars = ArrayList<SeekBar>()
 
     init {
         setBackgroundColor(a.cBg)
         stage.setBackgroundColor(a.cBg)
-        stage.setPadding(0, a.insetT + a.dp(72), 0, a.insetB + a.dp(250))
+        stage.setPadding(0, a.insetT + a.dp(72), 0, a.insetB + a.dp(390))
         stage.addView(cv, FrameLayout.LayoutParams(MP, MP))
         addView(stage, FrameLayout.LayoutParams(MP, MP))
-        val src = FrameLayout(a)
-        // top
-        val cancel = GlassBtn(a, stage, 92, 46, emptyList(), "Cancel")
-        val undoB = GlassBtn(a, stage, 56, 46, emptyList(), "\u21B6")
-        val done = GlassBtn(a, stage, 84, 46, emptyList(), "Done")
-        done.tv?.setTextColor(BLUE)
         val t = a.insetT + a.dp(10)
+        val cancel = GlassBtn(a, stage, 56, 46, listOf("xmark"))
+        val hist = GlassBtn(a, stage, 150, 46, listOf("arrow.uturn.backward", "arrow.uturn.forward", "arrow.counterclockwise"))
+        val done = GlassBtn(a, stage, 56, 46, listOf("checkmark"))
+        done.icons[0].color = BLUE
         addView(cancel, cancel.params(Gravity.TOP or Gravity.START, a.dp(16), t))
-        addView(undoB, undoB.params(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, t))
+        addView(hist, hist.params(Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, t))
         addView(done, done.params(Gravity.TOP or Gravity.END, 0, t, a.dp(16)))
-        cancel.setOnClickListener { a.closeEditor() }
-        undoB.setOnClickListener { if (undo.isNotEmpty()) setBase(undo.removeAt(undo.lastIndex)) }
-        done.setOnClickListener { save() }
+        cancel.icons[0].setOnClickListener { a.closeEditor() }
+        hist.icons[0].setOnClickListener {
+            val b = base
+            if (undo.isNotEmpty() && b != null) {
+                redo.add(b); setBase(undo.removeAt(undo.lastIndex))
+            }
+        }
+        hist.icons[1].setOnClickListener {
+            val b = base
+            if (redo.isNotEmpty() && b != null) {
+                undo.add(b); setBase(redo.removeAt(redo.lastIndex))
+            }
+        }
+        hist.icons[2].setOnClickListener {
+            val b = base
+            val f = first
+            if (b != null && f != null && b !== f) {
+                undo.add(b); redo.clear(); setBase(f)
+            }
+        }
+        done.icons[0].setOnClickListener { save() }
         addView(status, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
 
-        // panels
         val holder = FrameLayout(a)
-        for (i in 0..2) {
+        for (i in 0..3) {
             panels[i].orientation = LinearLayout.VERTICAL
             panels[i].gravity = Gravity.CENTER_HORIZONTAL
             holder.addView(panels[i], FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM))
         }
-        // Clean Up
-        panels[0].addView(a.tv("Sapu objek yang ingin dihapus", 14f, a.cSub))
-        panels[0].addView(seek(100, 35) { cv.brushPx = a.dpf(8 + it * 0.6f) }, LinearLayout.LayoutParams(a.dp(260), WC))
+        // 0 Adjust
+        val aw = LinearLayout.LayoutParams(a.dp(300), a.dp(36))
+        panels[0].addView(slider("sun.max", 40, 20, adjBars) { exp = (it - 20) / 20f; preview() }, aw)
+        panels[0].addView(slider("sun.max.fill", 40, 20, adjBars) { bri = (it - 20) / 20f; preview() }, aw)
+        panels[0].addView(slider("circle.lefthalf.filled", 40, 20, adjBars) { con = (it - 20) / 40f; preview() }, aw)
+        panels[0].addView(slider("drop.fill", 40, 20, adjBars) { sat = (it - 20) / 20f; preview() }, aw)
+        val tools = LinearLayout(a)
+        tools.gravity = Gravity.CENTER_VERTICAL
+        val rotB = GlassBtn(a, stage, 48, 44, listOf("rotate.right"))
+        rotB.icons[0].setOnClickListener { transform { rotateBitmap(it) } }
+        val flipB = GlassBtn(a, stage, 48, 44, listOf("arrow.left.and.right"))
+        flipB.icons[0].setOnClickListener { transform { flipBitmap(it) } }
+        tools.addView(rotB, LinearLayout.LayoutParams(a.dp(48), a.dp(44)).apply { rightMargin = a.dp(6) })
+        tools.addView(flipB, LinearLayout.LayoutParams(a.dp(48), a.dp(44)).apply { rightMargin = a.dp(10) })
+        val fi = IconView(a, "camera.filters")
+        fi.color = a.cSub
+        tools.addView(fi, LinearLayout.LayoutParams(a.dp(34), a.dp(34)))
+        val hs = HorizontalScrollView(a)
+        hs.isHorizontalScrollBarEnabled = false
+        val fr = LinearLayout(a)
+        for ((idx, nm) in listOf("Original", "Mono", "Vivid", "Warm", "Cool").withIndex()) {
+            val c = a.tv(nm, 14f, a.cFg, true)
+            c.setPadding(a.dp(14), a.dp(9), a.dp(14), a.dp(9))
+            c.background = GradientDrawable().apply { setColor(a.cCard); cornerRadius = a.dpf(20) }
+            c.setOnClickListener { fil = idx; preview() }
+            fr.addView(c, LinearLayout.LayoutParams(WC, WC).apply { rightMargin = a.dp(6) })
+        }
+        hs.addView(fr)
+        tools.addView(hs, LinearLayout.LayoutParams(a.dp(190), WC))
+        panels[0].addView(tools, LinearLayout.LayoutParams(MP, a.dp(52)).apply { topMargin = a.dp(6); leftMargin = a.dp(12) })
+        panels[0].addView(applyBtn(), LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(8) })
+        // 1 Clean Up
+        panels[1].addView(a.tv("Sapu objek yang ingin dihapus", 14f, a.cSub))
+        val bsb = SeekBar(a)
+        bsb.max = 100; bsb.progress = 35
+        bsb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar?, p: Int, u: Boolean) {
+                cv.brushPx = a.dpf(8 + p * 0.6f)
+            }
+
+            override fun onStartTrackingTouch(sb: SeekBar?) {}
+            override fun onStopTrackingTouch(sb: SeekBar?) {}
+        })
+        panels[1].addView(bsb, LinearLayout.LayoutParams(a.dp(260), WC))
         val remove = GlassBtn(a, stage, 140, 46, emptyList(), "Remove")
         remove.setOnClickListener { runClean() }
-        panels[0].addView(remove, LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(8) })
-        // Extend
+        panels[1].addView(remove, LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(8) })
+        // 2 Extend
         val er = LinearLayout(a)
         for (f in listOf(10, 20, 35)) {
             val b = GlassBtn(a, stage, 80, 44, emptyList(), "$f%")
             b.setOnClickListener { ext = f / 100f; preview() }
             er.addView(b, LinearLayout.LayoutParams(a.dp(80), a.dp(44)).apply { setMargins(a.dp(6), 0, a.dp(6), 0) })
         }
-        panels[1].addView(er)
-        val ap1 = GlassBtn(a, stage, 140, 46, emptyList(), "Apply")
-        ap1.setOnClickListener { commit() }
-        panels[1].addView(ap1, LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(10) })
-        // Reframe
-        panels[2].addView(a.tv("Straighten", 13f, a.cSub))
-        panels[2].addView(seek(60, 30) { rot = (it - 30) / 1f; preview() }, LinearLayout.LayoutParams(a.dp(280), WC))
-        panels[2].addView(a.tv("Vertical", 13f, a.cSub))
-        panels[2].addView(seek(60, 30) { vp = (it - 30) / 30f; preview() }, LinearLayout.LayoutParams(a.dp(280), WC))
-        panels[2].addView(a.tv("Horizontal", 13f, a.cSub))
-        panels[2].addView(seek(60, 30) { hp = (it - 30) / 30f; preview() }, LinearLayout.LayoutParams(a.dp(280), WC))
-        val ap2 = GlassBtn(a, stage, 140, 46, emptyList(), "Apply")
-        ap2.setOnClickListener { commit() }
-        panels[2].addView(ap2, LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(8) })
-        addView(holder, FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM).apply { bottomMargin = a.insetB + a.dp(96) })
+        panels[2].addView(er)
+        panels[2].addView(applyBtn(), LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(10) })
+        // 3 Reframe
+        panels[3].addView(slider("rotate.right", 60, 30, refBars) { rot = (it - 30).toFloat(); preview() }, aw)
+        panels[3].addView(slider("arrow.up.arrow.down", 60, 30, refBars) { vp = (it - 30) / 30f; preview() }, aw)
+        panels[3].addView(slider("arrow.left.and.right", 60, 30, refBars) { hp = (it - 30) / 30f; preview() }, aw)
+        panels[3].addView(applyBtn(), LinearLayout.LayoutParams(a.dp(140), a.dp(46)).apply { topMargin = a.dp(8) })
+        addView(holder, FrameLayout.LayoutParams(MP, WC, Gravity.BOTTOM).apply { bottomMargin = a.insetB + a.dp(104) })
 
-        val tabs = LiquidTabs(a, listOf("Clean Up", "Extend", "Reframe"), listOf(null, null, null), a.dp(104), a.dp(54), false, { }, { setMode(it) })
+        val tabs = LiquidTabs(
+            a, listOf("Adjust", "Clean Up", "Extend", "Reframe"),
+            listOf("slider.horizontal.3", "sparkles", "arrow.up.left.and.arrow.down.right", "crop.rotate"),
+            a.dp(84), a.dp(62), false, { }, { setMode(it) }
+        )
         tabs.setSource(stage, null)
-        addView(tabs, FrameLayout.LayoutParams(a.dp(312), a.dp(54), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = a.insetB + a.dp(24) })
+        addView(tabs, FrameLayout.LayoutParams(a.dp(336), a.dp(62), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = a.insetB + a.dp(24) })
         setMode(0)
         Thread {
             try {
                 val b = Full.decode(a, m, 2048)
-                Thumbs.h.post { setBase(b); status.text = "" }
+                Thumbs.h.post { first = b; setBase(b); status.text = "" }
             } catch (e: Throwable) {
                 Thumbs.h.post { status.text = "Gagal memuat foto" }
             }
         }.start()
     }
 
-    private fun seek(max: Int, init: Int, cb: (Int) -> Unit): SeekBar {
+    private fun applyBtn(): GlassBtn {
+        val b = GlassBtn(a, stage, 140, 46, emptyList(), "Apply")
+        b.setOnClickListener { commit() }
+        return b
+    }
+
+    private fun slider(icon: String, max: Int, init: Int, into: ArrayList<SeekBar>, cb: (Int) -> Unit): LinearLayout {
+        val row = LinearLayout(a)
+        row.gravity = Gravity.CENTER_VERTICAL
+        val ic = IconView(a, icon)
+        ic.color = a.cSub
+        ic.padDp = 6f
+        row.addView(ic, LinearLayout.LayoutParams(a.dp(32), a.dp(32)))
         val s = SeekBar(a)
         s.max = max; s.progress = init
         s.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -321,8 +435,16 @@ class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : Frame
             override fun onStartTrackingTouch(sb: SeekBar?) {}
             override fun onStopTrackingTouch(sb: SeekBar?) {}
         })
-        bars.add(s)
-        return s
+        into.add(s)
+        row.addView(s, LinearLayout.LayoutParams(0, WC, 1f))
+        return row
+    }
+
+    private fun resetParams() {
+        rot = 0f; vp = 0f; hp = 0f; exp = 0f; bri = 0f; con = 0f; sat = 0f; fil = 0
+        refBars.forEach { it.progress = 30 }
+        adjBars.forEach { it.progress = 20 }
+        fil = 0
     }
 
     private fun setBase(b: Bitmap) {
@@ -330,31 +452,45 @@ class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : Frame
         val sc = min(1f, 900f / max(b.width, b.height))
         small = Bitmap.createScaledBitmap(b, max(2, (b.width * sc).toInt()), max(2, (b.height * sc).toInt()), true)
         cv.bmp = b
-        rot = 0f; vp = 0f; hp = 0f
-        for (i in 1 until bars.size) bars[i].progress = 30
+        resetParams()
+        cv.bmp = b
     }
 
     private fun setMode(i: Int) {
         mode = i
-        for (k in 0..2) panels[k].visibility = if (k == i) View.VISIBLE else View.GONE
-        cv.painting = i == 0
+        for (k in 0..3) panels[k].visibility = if (k == i) View.VISIBLE else View.GONE
+        cv.painting = i == 1
         base?.let { cv.bmp = it }
-        if (i == 1) preview()
+        preview()
     }
 
     private fun preview() {
         val s = small ?: return
-        if (mode == 1) cv.bmp = extendBitmap(s, ext)
-        if (mode == 2) cv.bmp = reframeBitmap(s, rot, vp, hp)
+        when (mode) {
+            0 -> cv.bmp = adjustBitmap(s, exp, bri, con, sat, fil)
+            2 -> cv.bmp = extendBitmap(s, ext)
+            3 -> cv.bmp = reframeBitmap(s, rot, vp, hp)
+        }
+    }
+
+    private fun transform(f: (Bitmap) -> Bitmap) {
+        val b = base ?: return
+        undo.add(b); redo.clear()
+        setBase(f(b))
     }
 
     private fun commit() {
         val b = base ?: return
-        status.text = "Memproses…"
+        status.text = "Memproses\u2026"
         val md = mode
+        val e = exp; val br = bri; val c = con; val sa = sat; val fl = fil
         Thread {
-            val r = if (md == 1) extendBitmap(b, ext) else reframeBitmap(b, rot, vp, hp)
-            Thumbs.h.post { undo.add(b); setBase(r); status.text = ""; setMode(md) }
+            val r = when (md) {
+                0 -> adjustBitmap(b, e, br, c, sa, fl)
+                2 -> extendBitmap(b, ext)
+                else -> reframeBitmap(b, rot, vp, hp)
+            }
+            Thumbs.h.post { undo.add(b); redo.clear(); setBase(r); status.text = ""; setMode(md) }
         }.start()
     }
 
@@ -364,16 +500,16 @@ class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : Frame
         if (mk == null) {
             a.toast("Sapu dulu bagian yang mau dihapus"); return
         }
-        status.text = "Memproses…"
+        status.text = "Memproses\u2026"
         Thread {
             val r = inpaint(b, mk)
-            Thumbs.h.post { undo.add(b); setBase(r); status.text = "" }
+            Thumbs.h.post { undo.add(b); redo.clear(); setBase(r); status.text = ""; setMode(1) }
         }.start()
     }
 
     private fun save() {
         val b = base ?: return
-        status.text = "Menyimpan…"
+        status.text = "Menyimpan\u2026"
         Thread {
             val u = Repo.saveBitmap(a, b)
             Thumbs.h.post {

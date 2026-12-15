@@ -90,7 +90,7 @@ fun ago(t: Long): String {
 }
 
 class Media(
-    val id: Long, val video: Boolean, val date: Long, val dur: Long, val name: String,
+    val id: Long, val video: Boolean, val date: Long, val added: Long, val dur: Long, val name: String,
     val bucket: String, val path: String, val size: Long, val w: Int, val h: Int, val mime: String
 ) {
     val uri: Uri
@@ -131,6 +131,15 @@ object Store {
     fun get(k: String): String = p.getString(k, "") ?: ""
     fun put(k: String, v: String) {
         p.edit().putString(k, v).apply()
+    }
+
+    fun recent(k: String): List<Long> = get(k).split(",").mapNotNull { it.toLongOrNull() }
+    fun pushRecent(k: String, ids: List<Long>) {
+        val cur = recent(k).toMutableList()
+        for (id in ids) {
+            cur.remove(id); cur.add(0, id)
+        }
+        put(k, cur.take(120).joinToString(","))
     }
 
     // ---- Shared Albums (lokal) ----
@@ -206,7 +215,7 @@ object Repo {
                     val added = q.getLong(4)
                     out.add(
                         Media(
-                            q.getLong(0), q.getInt(1) == 3, if (taken > 0) taken else added * 1000,
+                            q.getLong(0), q.getInt(1) == 3, if (taken > 0) taken else added * 1000, added * 1000,
                             q.getLong(5), q.getString(2) ?: "", q.getString(11) ?: "", q.getString(10) ?: "",
                             q.getLong(6), q.getInt(7), q.getInt(8), q.getString(9) ?: ""
                         )
@@ -225,6 +234,25 @@ object Repo {
         return all.filter { it.id !in h && it.id !in d }
     }
 
+    fun duplicate(c: Context, m: Media): Boolean {
+        return try {
+            val v = ContentValues()
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, "COPY_" + System.currentTimeMillis() + "_" + m.name)
+            v.put(MediaStore.MediaColumns.MIME_TYPE, m.mime)
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, if (m.video) "Movies/Gallery" else "Pictures/Gallery")
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1)
+            val base = if (m.video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val uri = c.contentResolver.insert(base, v) ?: return false
+            c.contentResolver.openInputStream(m.uri)?.use { i -> c.contentResolver.openOutputStream(uri)?.use { o -> i.copyTo(o) } }
+            v.clear()
+            v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+            c.contentResolver.update(uri, v, null, null)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun saveBitmap(c: Context, bmp: Bitmap): Uri? {
         val v = ContentValues()
         v.put(MediaStore.MediaColumns.DISPLAY_NAME, "IMG_" + System.currentTimeMillis() + ".jpg")
@@ -236,6 +264,7 @@ object Repo {
         v.clear()
         v.put(MediaStore.MediaColumns.IS_PENDING, 0)
         c.contentResolver.update(uri, v, null, null)
+        Store.pushRecent("re", listOf(ContentUris.parseId(uri)))
         return uri
     }
 }

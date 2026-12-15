@@ -315,6 +315,7 @@ class Viewer(
 
     private fun changed(i: Int) {
         val m = items.getOrNull(i) ?: return
+        Store.pushRecent("rv", listOf(m.id))
         datePill.tv?.text = fmt("MMMM d", m.date) + "\n" + fmt("HH:mm", m.date)
         play.visibility = if (m.video) View.VISIBLE else View.GONE
         refreshHeart()
@@ -358,19 +359,35 @@ class Viewer(
 
     private fun menu() {
         val m = pager.current() ?: return
-        val l = ArrayList<Pair<String, () -> Unit>>()
-        l.add("Start Slideshow" to { startSlideshow() })
-        l.add("Add to Shared Album" to { a.pickAlbum(listOf(m)) { } })
-        l.add("Hide" to {
+        val l = ArrayList<MI>()
+        l.add(MI("Copy", icon = "document.on.document") {
+            val cm = a.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newUri(a.contentResolver, "media", m.uri))
+            a.toast("Disalin")
+        })
+        l.add(MI("Duplicate", icon = "plus.square.on.square") {
+            Thread {
+                val ok = Repo.duplicate(a, m)
+                Thumbs.h.post { a.toast(if (ok) "Diduplikasi" else "Gagal menduplikasi"); if (ok) a.reload() }
+            }.start()
+        })
+        l.add(MI("Hide", icon = "eye.slash") {
             Store.add("hid", listOf(m.id)); items.remove(m)
             a.refreshAll()
             if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
         })
-        l.add("Mark as Identity Document" to { Store.add("cat_id", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() })
-        l.add("Mark as Receipt" to { Store.add("cat_rec", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() })
-        l.add("Mark as Handwriting" to { Store.add("cat_hw", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() })
-        l.add("Mark as Illustration" to { Store.add("cat_ill", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() })
-        showGlassMenu(a.root, pager, moreBtn, l)
+        l.add(MI("Pin", icon = "star.fill") { Store.add("pin", listOf(m.id)); a.toast("Disematkan"); a.refreshAll() })
+        l.add(MI("-", sep = true))
+        l.add(MI("Start Slideshow", icon = "play.rectangle") { startSlideshow() })
+        l.add(MI("Add to Shared Album", icon = "person.2") { a.pickAlbum(listOf(m)) { } })
+        l.add(MI("-", sep = true))
+        l.add(MI("Mark as", sub = listOf(
+            MI("Identity Document", icon = "person.text.rectangle") { Store.add("cat_id", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() },
+            MI("Receipt", icon = "receipt") { Store.add("cat_rec", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() },
+            MI("Handwriting", icon = "pencil.and.outline") { Store.add("cat_hw", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() },
+            MI("Illustration", icon = "scribble.variable") { Store.add("cat_ill", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() }
+        )))
+        showGlassMenuMI(a.root, pager, moreBtn, l)
     }
 
     // ---------- Info / metadata ----------

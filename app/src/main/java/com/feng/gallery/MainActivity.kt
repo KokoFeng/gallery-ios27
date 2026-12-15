@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -18,7 +17,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
-import java.util.Locale
 
 class MainActivity : Activity() {
     lateinit var root: FrameLayout
@@ -33,6 +31,7 @@ class MainActivity : Activity() {
     private lateinit var searchBtn: GlassBtn
     var insetT = 0
     var insetB = 0
+    var imeB = 0
     private val stack = ArrayList<View>()
     private var viewer: Viewer? = null
     private var editor: Editor? = null
@@ -46,6 +45,7 @@ class MainActivity : Activity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
                 View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
 
@@ -53,8 +53,16 @@ class MainActivity : Activity() {
         root.setBackgroundColor(cBg)
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _, ins: WindowInsets ->
-            insetT = ins.systemWindowInsetTop
-            insetB = ins.systemWindowInsetBottom
+            if (Build.VERSION.SDK_INT >= 30) {
+                val sb = ins.getInsets(WindowInsets.Type.systemBars())
+                insetT = sb.top
+                insetB = sb.bottom
+                imeB = ins.getInsets(WindowInsets.Type.ime()).bottom
+            } else {
+                insetT = ins.systemWindowInsetTop
+                insetB = ins.stableInsetBottom
+                imeB = ins.systemWindowInsetBottom
+            }
             relayout()
             ins
         }
@@ -98,7 +106,11 @@ class MainActivity : Activity() {
         (searchBtn.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
         lib.applyInsets()
         col.applyInsets()
-        for (v in stack) if (v is MediaScreen) v.applyInsets()
+        for (v in stack) {
+            if (v is MediaScreen) v.applyInsets()
+            if (v is ListScreen) v.applyInsets()
+            if (v is SearchScreen) v.applyInsets()
+        }
         tabLayer.requestLayout()
     }
 
@@ -123,7 +135,10 @@ class MainActivity : Activity() {
     fun refreshAll() {
         lib.refresh()
         col.refresh()
-        for (v in stack) if (v is MediaScreen) v.refresh()
+        for (v in stack) {
+            if (v is MediaScreen) v.refresh()
+            if (v is ListScreen) v.refresh()
+        }
     }
 
     fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -166,14 +181,17 @@ class MainActivity : Activity() {
     fun pop() {
         if (stack.isEmpty()) return
         val v = stack.removeAt(stack.lastIndex)
+        if (v is SearchScreen) v.hideKeyboard()
         baseLayer.visibility = View.VISIBLE
         v.animate().translationX(root.width.toFloat()).setDuration(300).setInterpolator(DecelerateInterpolator(1.5f))
             .withEndAction { screens.removeView(v) }.start()
         GlassHub.kick(400)
     }
 
-    fun openCollection(title: String, provider: () -> List<Media>, trash: Boolean) {
-        push(MediaScreen(this, title, false, provider, trash))
+    fun openCollection(title: String, provider: () -> List<Media>, trash: Boolean): MediaScreen {
+        val s = MediaScreen(this, title, false, provider, trash)
+        push(s)
+        return s
     }
 
     fun openViewer(list: List<Media>, idx: Int, slide: Boolean) {
@@ -223,6 +241,7 @@ class MainActivity : Activity() {
     // ---- aksi ----
     fun share(l: List<Media>) {
         if (l.isEmpty()) return
+        Store.pushRecent("rs", l.map { it.id })
         val i = if (l.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, l[0].uri)
         else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList<Uri>(l.map { it.uri }))
         i.type = "*/*"
@@ -301,22 +320,7 @@ class MainActivity : Activity() {
     }
 
     private fun search() {
-        val e = EditText(this)
-        e.hint = "Nama, album, bulan, video\u2026"
-        e.inputType = InputType.TYPE_CLASS_TEXT
-        AlertDialog.Builder(this).setTitle("Search").setView(e)
-            .setPositiveButton("Search") { _, _ ->
-                val q = e.text.toString().trim().lowercase()
-                if (q.isNotEmpty()) openCollection("\u201C$q\u201D", { Repo.visible().filter { matches(it, q) } }, false)
-            }.setNegativeButton("Cancel", null).show()
-    }
-
-    private fun matches(m: Media, q: String): Boolean {
-        if (m.name.lowercase().contains(q) || m.bucket.lowercase().contains(q)) return true
-        if (q == "video" || q == "videos") return m.video
-        if (q == "foto" || q == "photo" || q == "photos") return !m.video
-        val d1 = java.text.SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(java.util.Date(m.date)).lowercase()
-        val d2 = java.text.SimpleDateFormat("MMMM yyyy", Locale.ENGLISH).format(java.util.Date(m.date)).lowercase()
-        return d1.contains(q) || d2.contains(q)
+        if (stack.any { it is SearchScreen }) return
+        push(SearchScreen(this))
     }
 }

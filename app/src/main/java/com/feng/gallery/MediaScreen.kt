@@ -25,23 +25,24 @@ class Check(c: Context) : View(c) {
             field = v
             invalidate()
         }
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val r = android.graphics.RectF()
     override fun onDraw(cv: Canvas) {
-        val r = min(width, height) / 2f - 2f
-        val cx = width / 2f
-        val cy = height / 2f
+        val sz = min(width, height).toFloat()
+        r.set((width - sz) / 2f, (height - sz) / 2f, (width + sz) / 2f, (height + sz) / 2f)
         if (on) {
-            p.style = Paint.Style.FILL; p.color = BLUE
-            cv.drawCircle(cx, cy, r, p)
-            p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = r * 0.16f
-            p.strokeCap = Paint.Cap.ROUND
-            cv.drawLine(cx - r * 0.42f, cy + r * 0.02f, cx - r * 0.1f, cy + r * 0.34f, p)
-            cv.drawLine(cx - r * 0.1f, cy + r * 0.34f, cx + r * 0.46f, cy - r * 0.32f, p)
+            p.colorFilter = null; p.color = Color.WHITE
+            cv.drawCircle(width / 2f, height / 2f, sz * 0.40f, p)
+            val b = SF.get(context, "checkmark.circle.fill") ?: return
+            p.colorFilter = android.graphics.PorterDuffColorFilter(BLUE, android.graphics.PorterDuff.Mode.SRC_IN)
+            cv.drawBitmap(b, null, r, p)
         } else {
-            p.style = Paint.Style.FILL; p.color = 0x33000000
-            cv.drawCircle(cx, cy, r, p)
-            p.style = Paint.Style.STROKE; p.color = Color.WHITE; p.strokeWidth = r * 0.14f
-            cv.drawCircle(cx, cy, r, p)
+            val b = SF.get(context, "circle") ?: return
+            p.color = 0x44000000
+            p.colorFilter = null
+            cv.drawCircle(width / 2f, height / 2f, sz * 0.42f, p)
+            p.colorFilter = android.graphics.PorterDuffColorFilter(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_IN)
+            cv.drawBitmap(b, null, r, p)
         }
     }
 }
@@ -87,8 +88,10 @@ class MediaScreen(
     var items: List<Media> = emptyList()
     val sel = LinkedHashSet<Long>()
     var selecting = false
-    private var asc = false
+    private var sortMode = 0
     private var type = 0
+    private var cols = 5
+    private var scrolled = false
     val stage = FrameLayout(a)
     private val grid = GridView(a)
     private val adapter = Adp()
@@ -117,7 +120,7 @@ class MediaScreen(
     init {
         setBackgroundColor(a.cBg)
         stage.setBackgroundColor(a.cBg)
-        grid.numColumns = 5
+        grid.numColumns = cols
         grid.horizontalSpacing = a.dp(1)
         grid.verticalSpacing = a.dp(1)
         grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
@@ -235,13 +238,22 @@ class MediaScreen(
         val l = when (type) {
             1 -> base.filter { !it.video }
             2 -> base.filter { it.video }
+            3 -> base.filter { Store.has("fav", it.id) }
             else -> base
         }
-        items = if (asc) l.sortedBy { it.date } else l
+        // urutan iOS: paling lama di atas, paling baru di bawah
+        items = if (sortMode == 1) l.sortedBy { it.added } else l.sortedBy { it.date }
         val ids = items.map { it.id }.toSet()
         sel.retainAll(ids)
         adapter.notifyDataSetChanged()
         empty.visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+        if (!scrolled && items.isNotEmpty()) {
+            scrolled = true
+            grid.post {
+                grid.setSelection(items.lastIndex)
+                grid.post { grid.scrollListBy(10_000_000) }
+            }
+        }
         updateSub(grid.firstVisiblePosition, max(1, grid.childCount))
         selLabel.text = "Show Selected (${sel.size})"
     }
@@ -259,34 +271,55 @@ class MediaScreen(
     }
 
     private fun filterMenu() {
-        showGlassMenu(a.root, stage, rightPill, listOf(
-            "Newest First" to { asc = false; refresh() },
-            "Oldest First" to { asc = true; refresh() },
-            "Photos" to { type = 1; refresh() },
-            "Videos" to { type = 2; refresh() },
-            "All Items" to { type = 0; refresh() }
-        ))
+        val l = listOf(
+            MI("Sort by Recently Added", sortMode == 1) { sortMode = 1; scrolled = false; refresh() },
+            MI("Sort by Date Captured", sortMode == 0) { sortMode = 0; scrolled = false; refresh() },
+            MI("-", sep = true),
+            MI("Filter", sub = listOf(
+                MI("All Items", type == 0) { type = 0; scrolled = false; refresh() },
+                MI("Photos", type == 1) { type = 1; scrolled = false; refresh() },
+                MI("Videos", type == 2) { type = 2; scrolled = false; refresh() },
+                MI("Favorites", type == 3) { type = 3; scrolled = false; refresh() }
+            )),
+            MI("View Options", sub = listOf(
+                MI("3 Columns", cols == 3) { setCols(3) },
+                MI("5 Columns", cols == 5) { setCols(5) },
+                MI("7 Columns", cols == 7) { setCols(7) }
+            ))
+        )
+        showGlassMenuMI(a.root, stage, rightPill, l)
+    }
+
+    private fun setCols(n: Int) {
+        cols = n
+        grid.numColumns = n
+        adapter.notifyDataSetChanged()
     }
 
     private fun moreMenu() {
-        val l = ArrayList<Pair<String, () -> Unit>>()
+        val l = ArrayList<MI>()
         if (trashMode) {
-            l.add("Recover All" to { a.recover(items) })
-            l.add("Delete All" to { a.deleteForever(items) })
+            l.add(MI("Recover All", icon = "arrow.counterclockwise") { a.recover(items) })
+            l.add(MI("Delete All", icon = "trash") { a.deleteForever(items) })
         } else if (selecting) {
-            l.add("Favorite" to { chosen().forEach { Store.toggle("fav", it.id) }; enterSelect(false); a.refreshAll() })
-            l.add("Hide" to { Store.add("hid", chosen().map { it.id }); enterSelect(false); a.refreshAll() })
-            l.add("Add to Shared Album" to { a.pickAlbum(chosen()) { enterSelect(false) } })
-            l.add("Mark as Identity Document" to { mark("cat_id") })
-            l.add("Mark as Receipt" to { mark("cat_rec") })
-            l.add("Mark as Handwriting" to { mark("cat_hw") })
-            l.add("Mark as Illustration" to { mark("cat_ill") })
-            l.add("Select All" to { items.forEach { sel.add(it.id) }; adapter.notifyDataSetChanged(); selLabel.text = "Show Selected (${sel.size})" })
+            l.add(MI("Favorite", icon = "heart") { chosen().forEach { Store.toggle("fav", it.id) }; enterSelect(false); a.refreshAll() })
+            l.add(MI("Pin", icon = "star.fill") { Store.add("pin", chosen().map { it.id }); enterSelect(false); a.refreshAll() })
+            l.add(MI("Hide", icon = "eye.slash") { Store.add("hid", chosen().map { it.id }); enterSelect(false); a.refreshAll() })
+            l.add(MI("Add to Shared Album", icon = "person.2") { a.pickAlbum(chosen()) { enterSelect(false) } })
+            l.add(MI("-", sep = true))
+            l.add(MI("Mark as Identity Document", icon = "person.text.rectangle") { mark("cat_id") })
+            l.add(MI("Mark as Receipt", icon = "receipt") { mark("cat_rec") })
+            l.add(MI("Mark as Handwriting", icon = "pencil.and.outline") { mark("cat_hw") })
+            l.add(MI("Mark as Illustration", icon = "scribble.variable") { mark("cat_ill") })
+            l.add(MI("-", sep = true))
+            l.add(MI("Select All", icon = "checkmark.circle.fill") {
+                items.forEach { sel.add(it.id) }; adapter.notifyDataSetChanged(); selLabel.text = "Show Selected (${sel.size})"
+            })
         } else {
-            l.add("Start Slideshow" to { if (items.isNotEmpty()) a.openViewer(items, 0, true) })
-            l.add("Select" to { enterSelect(true) })
+            l.add(MI("Start Slideshow", icon = "play.rectangle") { if (items.isNotEmpty()) a.openViewer(items, 0, true) })
+            l.add(MI("Select", icon = "checkmark.circle") { enterSelect(true) })
         }
-        showGlassMenu(a.root, stage, rightPill, l)
+        showGlassMenuMI(a.root, stage, rightPill, l)
     }
 
     private fun mark(k: String) {

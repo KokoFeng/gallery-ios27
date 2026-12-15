@@ -3,6 +3,9 @@ package com.feng.gallery
 import android.animation.ArgbEvaluator
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrix
@@ -181,6 +184,34 @@ class GlassView(c: Context) : View(c) {
     }
 }
 
+object SF {
+    private val cache = HashMap<String, Bitmap>()
+    private val miss = HashSet<String>()
+    val alias = mapOf(
+        "back" to "chevron.left", "chev" to "chevron.right", "close" to "xmark", "more" to "ellipsis",
+        "filter" to "line.3.horizontal.decrease", "share" to "square.and.arrow.up", "del" to "trash",
+        "fav" to "heart", "info" to "info.circle", "edit" to "slider.horizontal.3", "search" to "magnifyingglass",
+        "lib" to "photo.on.rectangle", "col" to "square.stack", "check" to "checkmark", "play" to "play.fill",
+        "hid" to "eye.slash", "cam" to "camera", "id" to "person.text.rectangle", "rec" to "receipt",
+        "hw" to "pencil.and.outline", "ill" to "scribble.variable"
+    )
+
+    fun get(c: Context, kind: String): Bitmap? {
+        val n = alias[kind] ?: kind
+        cache[n]?.let { return it }
+        if (miss.contains(n)) return null
+        return try {
+            val b = c.assets.open("sf/$n.png").use { BitmapFactory.decodeStream(it) }
+            cache[n] = b
+            b
+        } catch (e: Exception) {
+            miss.add(n)
+            null
+        }
+    }
+}
+
+/** Ikon SF Symbols (PNG dari repo SF-Symbols-Composer-PNG), diwarnai saat runtime. */
 class IconView(c: Context, var kind: String) : View(c) {
     var color: Int = c.cFg
         set(v) {
@@ -192,119 +223,27 @@ class IconView(c: Context, var kind: String) : View(c) {
             field = v
             invalidate()
         }
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        strokeWidth = 1.9f
-    }
-    private val path = Path()
-    private val rf = RectF()
+    var padDp = 9f
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dst = RectF()
 
-    private fun poly(cv: Canvas, vararg pts: Float) {
-        path.reset()
-        path.moveTo(pts[0], pts[1])
-        var i = 2
-        while (i < pts.size) {
-            path.lineTo(pts[i], pts[i + 1])
-            i += 2
-        }
-        cv.drawPath(path, p)
+    fun set(k: String) {
+        kind = k
+        invalidate()
     }
-
-    private fun dot(cv: Canvas, x: Float, y: Float, r: Float) {
-        p.style = Paint.Style.FILL
-        cv.drawCircle(x, y, r, p)
-        p.style = Paint.Style.STROKE
-    }
-
-    private fun ln(cv: Canvas, a: Float, b: Float, c: Float, d: Float) = cv.drawLine(a, b, c, d, p)
 
     override fun onDraw(cv: Canvas) {
-        val pad = context.dpf(9)
-        val sz = min(width, height) - 2 * pad
-        if (sz <= 0) return
-        cv.save()
-        cv.translate((width - sz) / 2f, (height - sz) / 2f)
-        cv.scale(sz / 24f, sz / 24f)
-        p.color = color
-        p.style = Paint.Style.STROKE
-        when (kind) {
-            "back" -> poly(cv, 15f, 5f, 8f, 12f, 15f, 19f)
-            "chev" -> poly(cv, 9f, 5f, 16f, 12f, 9f, 19f)
-            "close" -> {
-                ln(cv, 6f, 6f, 18f, 18f); ln(cv, 18f, 6f, 6f, 18f)
-            }
-            "more" -> {
-                dot(cv, 5f, 12f, 1.7f); dot(cv, 12f, 12f, 1.7f); dot(cv, 19f, 12f, 1.7f)
-            }
-            "filter" -> {
-                ln(cv, 4f, 7f, 20f, 7f); ln(cv, 7f, 12f, 17f, 12f); ln(cv, 10f, 17f, 14f, 17f)
-            }
-            "share" -> {
-                poly(cv, 12f, 15f, 12f, 4f); poly(cv, 8f, 8f, 12f, 4f, 16f, 8f)
-                poly(cv, 8f, 11f, 6f, 11f, 6f, 20f, 18f, 20f, 18f, 11f, 16f, 11f)
-            }
-            "trash", "del" -> {
-                rf.set(7f, 8f, 17f, 20f); cv.drawRoundRect(rf, 2f, 2f, p)
-                ln(cv, 5f, 6f, 19f, 6f); ln(cv, 10f, 4f, 14f, 4f); ln(cv, 10f, 11f, 10f, 17f); ln(cv, 14f, 11f, 14f, 17f)
-            }
-            "heart", "fav" -> {
-                path.reset()
-                path.moveTo(12f, 20f)
-                path.cubicTo(4f, 14f, 3f, 9f, 6.5f, 6.5f)
-                path.cubicTo(9f, 4.5f, 11.5f, 6f, 12f, 8f)
-                path.cubicTo(12.5f, 6f, 15f, 4.5f, 17.5f, 6.5f)
-                path.cubicTo(21f, 9f, 20f, 14f, 12f, 20f)
-                if (filled) p.style = Paint.Style.FILL_AND_STROKE
-                cv.drawPath(path, p)
-            }
-            "info" -> {
-                cv.drawCircle(12f, 12f, 8.5f, p); ln(cv, 12f, 11f, 12f, 16.5f); dot(cv, 12f, 7.8f, 1.1f)
-            }
-            "edit" -> {
-                ln(cv, 5f, 8f, 19f, 8f); ln(cv, 5f, 16f, 19f, 16f)
-                cv.drawCircle(9f, 8f, 2.2f, p); cv.drawCircle(15f, 16f, 2.2f, p)
-            }
-            "search" -> {
-                cv.drawCircle(11f, 11f, 6f, p); ln(cv, 15.5f, 15.5f, 20f, 20f)
-            }
-            "lib" -> {
-                rf.set(4f, 5f, 20f, 19f); cv.drawRoundRect(rf, 3f, 3f, p)
-                poly(cv, 4f, 16f, 9f, 12f, 13f, 15f, 16f, 12f, 20f, 16f)
-            }
-            "col" -> {
-                rf.set(4f, 8f, 20f, 19f); cv.drawRoundRect(rf, 3f, 3f, p); ln(cv, 7f, 5f, 17f, 5f)
-            }
-            "check" -> poly(cv, 6f, 12.5f, 10.5f, 17f, 18f, 8f)
-            "play" -> {
-                p.style = Paint.Style.FILL
-                path.reset(); path.moveTo(8f, 5f); path.lineTo(19f, 12f); path.lineTo(8f, 19f); path.close()
-                cv.drawPath(path, p)
-            }
-            "hid" -> {
-                rf.set(3f, 7f, 21f, 17f); cv.drawOval(rf, p); cv.drawCircle(12f, 12f, 2.5f, p); ln(cv, 4f, 20f, 20f, 4f)
-            }
-            "cam" -> {
-                rf.set(3f, 7f, 21f, 19f); cv.drawRoundRect(rf, 3f, 3f, p); cv.drawCircle(12f, 13f, 3.5f, p)
-            }
-            "id" -> {
-                rf.set(3f, 6f, 21f, 18f); cv.drawRoundRect(rf, 2f, 2f, p); cv.drawCircle(9f, 11f, 2f, p)
-                ln(cv, 14f, 10f, 18f, 10f); ln(cv, 14f, 13f, 18f, 13f)
-            }
-            "rec" -> {
-                rf.set(6f, 3f, 18f, 21f); cv.drawRoundRect(rf, 1.5f, 1.5f, p)
-                ln(cv, 9f, 8f, 15f, 8f); ln(cv, 9f, 12f, 15f, 12f); ln(cv, 9f, 16f, 13f, 16f)
-            }
-            "hw" -> {
-                ln(cv, 6f, 18f, 16f, 6f); ln(cv, 16f, 6f, 19f, 9f); ln(cv, 5f, 20f, 9f, 20f)
-            }
-            "ill" -> {
-                path.reset(); path.moveTo(4f, 16f); path.cubicTo(8f, 2f, 12f, 22f, 16f, 8f); path.lineTo(20f, 12f)
-                cv.drawPath(path, p)
-            }
-        }
-        cv.restore()
+        val k = if (filled && (kind == "heart" || kind == "fav")) "heart.fill" else kind
+        val b = SF.get(context, k) ?: return
+        val pad = context.dpf(padDp)
+        val box = min(width, height) - 2 * pad
+        if (box <= 0) return
+        val s = box / max(b.width, b.height)
+        val w = b.width * s
+        val h = b.height * s
+        dst.set((width - w) / 2f, (height - h) / 2f, (width + w) / 2f, (height + h) / 2f)
+        p.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN)
+        cv.drawBitmap(b, null, dst, p)
     }
 }
 
@@ -422,6 +361,12 @@ class LiquidTabs(
         thumb.source = ref; thumb.drawSource = draw
     }
 
+    fun setLabel(i: Int, t: String) {
+        txt[i].text = t
+    }
+
+    fun progressNow(): Float = (x - tabW / 2f) / tabW
+
     fun select(i: Int) {
         sel = i
         target = tabW * (i + 0.5f)
@@ -499,8 +444,16 @@ class LiquidTabs(
     }
 }
 
-/** Menu popup kaca cair (muncul dari pojok tombol). */
-fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<String, () -> Unit>>) {
+class MI(
+    val label: String, val checked: Boolean = false, val icon: String? = null,
+    val sub: List<MI>? = null, val sep: Boolean = false, val act: () -> Unit = {}
+)
+
+fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<String, () -> Unit>>) =
+    showGlassMenuMI(root, src, anchor, items.map { MI(it.first, act = it.second) })
+
+/** Menu popup kaca cair: centang, ikon, pemisah, dan submenu. */
+fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>) {
     val c = root.context
     val layer = FrameLayout(c)
     layer.isClickable = true
@@ -508,7 +461,7 @@ fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<S
     val g = GlassView(c)
     g.source = src
     g.radius = c.dpf(24)
-    g.tint = if (c.isDark) 0x88101014.toInt() else 0x99F4F4F8.toInt()
+    g.tint = if (c.isDark) 0x99101014.toInt() else 0xAAF4F4F8.toInt()
     box.addView(g, FrameLayout.LayoutParams(MP, MP))
     val col = LinearLayout(c)
     col.orientation = LinearLayout.VERTICAL
@@ -517,13 +470,52 @@ fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<S
     fun dismiss() {
         box.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(160).withEndAction { root.removeView(layer) }.start()
     }
-    for ((label, act) in items) {
-        val t = c.tv(label, 17f, c.cFg)
-        t.gravity = Gravity.CENTER_VERTICAL
-        t.setPadding(c.dp(18), 0, c.dp(26), 0)
-        t.setOnClickListener { dismiss(); act() }
-        col.addView(t, LinearLayout.LayoutParams(WC, c.dp(48)))
+    fun fill(list: List<MI>, title: String?, back: (() -> Unit)?) {
+        col.removeAllViews()
+        if (title != null) {
+            val h = LinearLayout(c)
+            h.gravity = Gravity.CENTER_VERTICAL
+            val ic = IconView(c, "chevron.left")
+            ic.padDp = 6f
+            h.addView(ic, LinearLayout.LayoutParams(c.dp(30), c.dp(30)))
+            h.addView(c.tv(title, 17f, c.cFg, true))
+            h.setPadding(c.dp(8), 0, c.dp(20), 0)
+            h.setOnClickListener { back?.invoke() }
+            col.addView(h, LinearLayout.LayoutParams(WC, c.dp(48)))
+        }
+        for (mi in list) {
+            if (mi.sep) {
+                val v = View(c)
+                v.setBackgroundColor(0x33808080)
+                col.addView(v, LinearLayout.LayoutParams(MP, c.dp(1)).apply { setMargins(c.dp(12), c.dp(4), c.dp(12), c.dp(4)) })
+                continue
+            }
+            val row = LinearLayout(c)
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(c.dp(8), 0, c.dp(14), 0)
+            val lead = IconView(c, if (mi.checked) "checkmark" else (mi.icon ?: "checkmark"))
+            lead.padDp = 6f
+            lead.visibility = if (mi.checked || mi.icon != null) View.VISIBLE else View.INVISIBLE
+            row.addView(lead, LinearLayout.LayoutParams(c.dp(30), c.dp(30)))
+            val t = c.tv(mi.label, 17f, c.cFg)
+            t.setPadding(c.dp(6), 0, c.dp(24), 0)
+            row.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
+            if (mi.sub != null) {
+                val ch = IconView(c, "chevron.right")
+                ch.padDp = 8f
+                row.addView(ch, LinearLayout.LayoutParams(c.dp(28), c.dp(28)))
+            }
+            row.setOnClickListener {
+                val sb = mi.sub
+                if (sb != null) fill(sb, mi.label) { fill(list, title, back) } else {
+                    dismiss(); mi.act()
+                }
+            }
+            col.addView(row, LinearLayout.LayoutParams(WC, c.dp(46)))
+        }
+        GlassHub.kick(300)
     }
+    fill(items, null, null)
     layer.setOnClickListener { dismiss() }
     val a = IntArray(2)
     val r = IntArray(2)
