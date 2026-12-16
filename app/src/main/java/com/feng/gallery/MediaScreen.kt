@@ -174,6 +174,7 @@ class MediaScreen(
         selBar.addView(g, FrameLayout.LayoutParams(MP, MP))
         val row = LinearLayout(a)
         row.gravity = Gravity.CENTER_VERTICAL
+        row.elevation = a.dpf(12)
         val l = IconView(a, if (trashMode) "check" else "share")
         val r = IconView(a, "trash")
         row.addView(l, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))

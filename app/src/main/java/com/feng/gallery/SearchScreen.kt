@@ -113,10 +113,11 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
         sugg.addView(sg, FrameLayout.LayoutParams(MP, MP))
         suggCol.orientation = LinearLayout.VERTICAL
         suggCol.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
+        suggCol.elevation = a.dpf(12)
         sugg.addView(suggCol, FrameLayout.LayoutParams(WC, WC))
         sugg.minimumWidth = a.dp(280)
         sugg.visibility = View.GONE
-        addView(sugg, FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM or Gravity.START).apply { leftMargin = a.dp(16) })
+        addView(sugg, FrameLayout.LayoutParams(a.dp(300), WC, Gravity.BOTTOM or Gravity.START).apply { leftMargin = a.dp(16) })
 
         // bar pencarian kaca
         val bg = GlassView(a)
@@ -124,6 +125,7 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
         barFrame.addView(bg, FrameLayout.LayoutParams(MP, MP))
         val row = LinearLayout(a)
         row.gravity = Gravity.CENTER_VERTICAL
+        row.elevation = a.dpf(12)
         val si = IconView(a, "magnifyingglass")
         si.color = a.cSub
         si.padDp = 14f

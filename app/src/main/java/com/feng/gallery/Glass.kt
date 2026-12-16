@@ -98,6 +98,13 @@ class GlassView(c: Context) : View(c) {
 
     private fun rr(): Float = if (radius < 0) min(width, height) / 2f else radius
 
+    // kaca tidak boleh menentukan ukuran parent (WRAP_CONTENT) -> 0 kecuali ukuran pasti
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = if (MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(wSpec) else 0
+        val h = if (MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(hSpec) else 0
+        setMeasuredDimension(w, h)
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         GlassHub.add(this)
@@ -263,6 +270,7 @@ class GlassBtn(
         addView(bg, FrameLayout.LayoutParams(MP, MP))
         val row = LinearLayout(c)
         row.gravity = Gravity.CENTER
+        row.elevation = c.dpf(12)
         addView(row, FrameLayout.LayoutParams(MP, MP))
         val col = if (dark) Color.WHITE else c.cFg
         for (k in kinds) {
@@ -339,6 +347,7 @@ class LiquidTabs(
             val col = LinearLayout(c)
             col.orientation = LinearLayout.VERTICAL
             col.gravity = Gravity.CENTER
+            col.elevation = c.dpf(24)
             val ic = icons[i]
             if (ic != null) {
                 val iv = IconView(c, ic)
@@ -466,6 +475,7 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
     val col = LinearLayout(c)
     col.orientation = LinearLayout.VERTICAL
     col.setPadding(c.dp(6), c.dp(8), c.dp(6), c.dp(8))
+    col.elevation = c.dpf(12)
     box.addView(col, FrameLayout.LayoutParams(WC, WC))
     fun dismiss() {
         box.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(160).withEndAction { root.removeView(layer) }.start()
@@ -499,7 +509,7 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
             row.addView(lead, LinearLayout.LayoutParams(c.dp(30), c.dp(30)))
             val t = c.tv(mi.label, 17f, c.cFg)
             t.setPadding(c.dp(6), 0, c.dp(24), 0)
-            row.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
+            row.addView(t, LinearLayout.LayoutParams(WC, WC))
             if (mi.sub != null) {
                 val ch = IconView(c, "chevron.right")
                 ch.padDp = 8f
