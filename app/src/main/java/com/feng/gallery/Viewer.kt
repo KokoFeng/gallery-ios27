@@ -381,6 +381,11 @@ class Viewer(
         l.add(MI("Start Slideshow", icon = "play.rectangle") { startSlideshow() })
         l.add(MI("Add to Shared Album", icon = "person.2") { a.pickAlbum(listOf(m)) { } })
         l.add(MI("-", sep = true))
+        l.add(MI("Delete", icon = "trash", danger = true) {
+            a.trash(listOf(m)); items.remove(m)
+            if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
+        })
+        l.add(MI("-", sep = true))
         l.add(MI("Mark as", sub = listOf(
             MI("Identity Document", icon = "person.text.rectangle") { Store.add("cat_id", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() },
             MI("Receipt", icon = "receipt") { Store.add("cat_rec", listOf(m.id)); a.toast("Ditandai"); a.refreshAll() },

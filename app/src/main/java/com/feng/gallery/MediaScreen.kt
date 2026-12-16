@@ -132,9 +132,7 @@ class MediaScreen(
         grid.adapter = adapter
         grid.setOnItemClickListener { _, _, i, _ -> tap(i) }
         grid.setOnItemLongClickListener { _, _, i, _ ->
-            if (!selecting) {
-                enterSelect(true); toggle(items[i].id)
-            }
+            if (selecting) toggle(items[i].id) else a.showPreview(items[i], stage, trashMode)
             true
         }
         grid.setOnScrollListener(object : AbsListView.OnScrollListener {

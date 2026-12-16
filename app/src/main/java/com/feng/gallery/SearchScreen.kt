@@ -46,7 +46,7 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
     private val closeBtn = GlassBtn(a, stage, 56, 56, listOf("xmark"))
     private val moreBtn = GlassBtn(a, stage, 46, 46, listOf("ellipsis"))
     private val selBtn = GlassBtn(a, stage, 84, 46, emptyList(), "Select")
-    private val sugg = FrameLayout(a)
+    private val sugg = GlassFrame(a)
     private val suggCol = LinearLayout(a)
     private val tabs: LiquidTabs
     private var results: List<Media> = emptyList()
@@ -106,11 +106,9 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
         addView(head, FrameLayout.LayoutParams(WC, WC).apply { leftMargin = a.dp(20) })
 
         // popup saran
-        val sg = GlassView(a)
-        sg.source = stage
-        sg.radius = a.dpf(24)
-        sg.tint = if (a.isDark) 0x99101014.toInt() else 0xAAF4F4F8.toInt()
-        sugg.addView(sg, FrameLayout.LayoutParams(MP, MP))
+        sugg.glass.source = stage
+        sugg.glass.radius = a.dpf(26)
+        sugg.glass.tint = glassPanelTint(a)
         suggCol.orientation = LinearLayout.VERTICAL
         suggCol.setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
         suggCol.elevation = a.dpf(12)
@@ -417,7 +415,7 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
             row.addView(t, LinearLayout.LayoutParams(0, WC, 1f))
             row.addView(a.tv(r.third, 16f, a.cSub))
             row.setOnClickListener { et.setText(r.second); et.setSelection(r.second.length); hideKeyboard(); sugg.visibility = View.GONE }
-            suggCol.addView(row, LinearLayout.LayoutParams(MP, a.dp(46)))
+            suggCol.addView(row, LinearLayout.LayoutParams(MP, a.dp(44)))
         }
         sugg.visibility = View.VISIBLE
         GlassHub.kick(500)

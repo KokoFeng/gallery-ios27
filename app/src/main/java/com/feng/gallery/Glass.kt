@@ -164,6 +164,50 @@ class GlassView(c: Context) : View(c) {
         } catch (e: Throwable) {
         }
         cv.restore()
+        blur(b, 2)
+        blur(b, 2)
+    }
+
+    private var px = IntArray(0)
+    private var tmp = IntArray(0)
+
+    private fun blur(b: Bitmap, r: Int) {
+        val w = b.width
+        val h = b.height
+        val n = w * h
+        if (n < 4) return
+        if (px.size != n) {
+            px = IntArray(n); tmp = IntArray(n)
+        }
+        b.getPixels(px, 0, w, 0, 0, w, h)
+        pass(px, tmp, w, h, r, true)
+        pass(tmp, px, w, h, r, false)
+        b.setPixels(px, 0, w, 0, 0, w, h)
+    }
+
+    private fun pass(s: IntArray, d: IntArray, w: Int, h: Int, r: Int, horiz: Boolean) {
+        val lines = if (horiz) h else w
+        val len = if (horiz) w else h
+        val step = if (horiz) 1 else w
+        val div = 2 * r + 1
+        for (l in 0 until lines) {
+            val base = if (horiz) l * w else l
+            var sr = 0
+            var sg = 0
+            var sb = 0
+            for (i in -r..r) {
+                val p = s[base + min(len - 1, max(0, i)) * step]
+                sr += (p shr 16) and 255; sg += (p shr 8) and 255; sb += p and 255
+            }
+            for (i in 0 until len) {
+                d[base + i * step] = (0xFF shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val add = s[base + min(len - 1, i + r + 1) * step]
+                val sub = s[base + max(0, i - r) * step]
+                sr += ((add shr 16) and 255) - ((sub shr 16) and 255)
+                sg += ((add shr 8) and 255) - ((sub shr 8) and 255)
+                sb += (add and 255) - (sub and 255)
+            }
+        }
     }
 
     override fun onDraw(c: Canvas) {
@@ -230,7 +274,7 @@ class IconView(c: Context, var kind: String) : View(c) {
             field = v
             invalidate()
         }
-    var padDp = 9f
+    var padDp = 7f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
 
@@ -352,7 +396,8 @@ class LiquidTabs(
             if (ic != null) {
                 val iv = IconView(c, ic)
                 iv.color = fg
-                col.addView(iv, LinearLayout.LayoutParams(c.dp(30), c.dp(28)))
+                iv.padDp = 1f
+                col.addView(iv, LinearLayout.LayoutParams(c.dp(36), c.dp(32)))
                 ico.add(iv)
             } else ico.add(null)
             val t = c.tv(labels[i], if (ic != null) 10.5f else 15f, fg, true)
@@ -455,26 +500,77 @@ class LiquidTabs(
 
 class MI(
     val label: String, val checked: Boolean = false, val icon: String? = null,
-    val sub: List<MI>? = null, val sep: Boolean = false, val act: () -> Unit = {}
+    val sub: List<MI>? = null, val sep: Boolean = false, val danger: Boolean = false, val act: () -> Unit = {}
 )
+
+/** FrameLayout yang memaksa kaca (anak pertama) mengikuti ukuran isi. */
+class GlassFrame(c: Context) : FrameLayout(c) {
+    val glass = GlassView(c)
+
+    init {
+        addView(glass, FrameLayout.LayoutParams(MP, MP))
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        super.onMeasure(w, h)
+        glass.measure(
+            MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY)
+        )
+    }
+}
+
+fun menuRow(c: Context, icon: String?, label: String, checked: Boolean, danger: Boolean, chevron: Boolean, reserve: Boolean): LinearLayout {
+    val row = LinearLayout(c)
+    row.gravity = Gravity.CENTER_VERTICAL
+    row.setPadding(c.dp(12), 0, c.dp(14), 0)
+    val col = if (danger) 0xFFFF453A.toInt() else c.cFg
+    val ico = icon ?: if (checked) "checkmark" else null
+    if (ico != null || reserve) {
+        val lead = IconView(c, ico ?: "checkmark")
+        lead.color = col
+        lead.padDp = 3f
+        lead.visibility = if (ico != null) View.VISIBLE else View.INVISIBLE
+        row.addView(lead, LinearLayout.LayoutParams(c.dp(28), c.dp(28)))
+    }
+    val t = c.tv(label, 17f, col)
+    t.setPadding(c.dp(12), 0, c.dp(18), 0)
+    row.addView(t, LinearLayout.LayoutParams(WC, WC))
+    if (chevron) {
+        val ch = IconView(c, "chevron.right")
+        ch.color = c.cSub
+        ch.padDp = 8f
+        row.addView(ch, LinearLayout.LayoutParams(c.dp(28), c.dp(28)))
+    }
+    return row
+}
+
+fun menuDivider(c: Context, big: Boolean): View {
+    val v = View(c)
+    v.setBackgroundColor(if (big) 0x44808080 else 0x30808080)
+    val lp = LinearLayout.LayoutParams(MP, if (big) c.dp(2) else 1)
+    lp.setMargins(c.dp(if (big) 6 else 50), if (big) c.dp(3) else 0, c.dp(if (big) 6 else 12), if (big) c.dp(3) else 0)
+    v.layoutParams = lp
+    return v
+}
+
+fun glassPanelTint(c: Context): Int = if (c.isDark) 0xA0101014.toInt() else 0xB8F4F4F8.toInt()
 
 fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<String, () -> Unit>>) =
     showGlassMenuMI(root, src, anchor, items.map { MI(it.first, act = it.second) })
 
-/** Menu popup kaca cair: centang, ikon, pemisah, dan submenu. */
+/** Menu popup kaca cair: ukuran pas isi, ikon, pemisah, centang, submenu. */
 fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>) {
     val c = root.context
     val layer = FrameLayout(c)
     layer.isClickable = true
-    val box = FrameLayout(c)
-    val g = GlassView(c)
-    g.source = src
-    g.radius = c.dpf(24)
-    g.tint = if (c.isDark) 0x99101014.toInt() else 0xAAF4F4F8.toInt()
-    box.addView(g, FrameLayout.LayoutParams(MP, MP))
+    val box = GlassFrame(c)
+    box.glass.source = src
+    box.glass.radius = c.dpf(26)
+    box.glass.tint = glassPanelTint(c)
     val col = LinearLayout(c)
     col.orientation = LinearLayout.VERTICAL
-    col.setPadding(c.dp(6), c.dp(8), c.dp(6), c.dp(8))
+    col.setPadding(c.dp(4), c.dp(6), c.dp(4), c.dp(6))
     col.elevation = c.dpf(12)
     box.addView(col, FrameLayout.LayoutParams(WC, WC))
     fun dismiss() {
@@ -489,39 +585,28 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
             ic.padDp = 6f
             h.addView(ic, LinearLayout.LayoutParams(c.dp(30), c.dp(30)))
             h.addView(c.tv(title, 17f, c.cFg, true))
-            h.setPadding(c.dp(8), 0, c.dp(20), 0)
+            h.setPadding(c.dp(10), 0, c.dp(20), 0)
             h.setOnClickListener { back?.invoke() }
-            col.addView(h, LinearLayout.LayoutParams(WC, c.dp(48)))
+            col.addView(h, LinearLayout.LayoutParams(WC, c.dp(44)))
+            col.addView(menuDivider(c, false))
         }
+        val reserve = list.any { it.checked || it.icon != null }
+        var prevRow = false
         for (mi in list) {
             if (mi.sep) {
-                val v = View(c)
-                v.setBackgroundColor(0x33808080)
-                col.addView(v, LinearLayout.LayoutParams(MP, c.dp(1)).apply { setMargins(c.dp(12), c.dp(4), c.dp(12), c.dp(4)) })
+                col.addView(menuDivider(c, true)); prevRow = false
                 continue
             }
-            val row = LinearLayout(c)
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(c.dp(8), 0, c.dp(14), 0)
-            val lead = IconView(c, if (mi.checked) "checkmark" else (mi.icon ?: "checkmark"))
-            lead.padDp = 6f
-            lead.visibility = if (mi.checked || mi.icon != null) View.VISIBLE else View.INVISIBLE
-            row.addView(lead, LinearLayout.LayoutParams(c.dp(30), c.dp(30)))
-            val t = c.tv(mi.label, 17f, c.cFg)
-            t.setPadding(c.dp(6), 0, c.dp(24), 0)
-            row.addView(t, LinearLayout.LayoutParams(WC, WC))
-            if (mi.sub != null) {
-                val ch = IconView(c, "chevron.right")
-                ch.padDp = 8f
-                row.addView(ch, LinearLayout.LayoutParams(c.dp(28), c.dp(28)))
-            }
+            if (prevRow) col.addView(menuDivider(c, false))
+            val row = menuRow(c, mi.icon, mi.label, mi.checked, mi.danger, mi.sub != null, reserve)
             row.setOnClickListener {
                 val sb = mi.sub
                 if (sb != null) fill(sb, mi.label) { fill(list, title, back) } else {
                     dismiss(); mi.act()
                 }
             }
-            col.addView(row, LinearLayout.LayoutParams(WC, c.dp(46)))
+            col.addView(row, LinearLayout.LayoutParams(WC, c.dp(44)))
+            prevRow = true
         }
         GlassHub.kick(300)
     }

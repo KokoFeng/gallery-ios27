@@ -16,6 +16,8 @@ import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.Toast
 
 class MainActivity : Activity() {
@@ -236,6 +238,87 @@ class MainActivity : Activity() {
             lib.selecting -> lib.enterSelect(false)
             else -> super.onBackPressed()
         }
+    }
+
+    // ---- popup preview foto (tekan tahan) ----
+    fun showPreview(m: Media, src: View, trashMode: Boolean = false) {
+        val layer = FrameLayout(this)
+        layer.isClickable = true
+        val bg = GlassView(this)
+        bg.source = src
+        bg.radius = 0f
+        bg.tint = 0xB8000000.toInt()
+        bg.strong = 0f
+        bg.elevation = 0f
+        layer.addView(bg, FrameLayout.LayoutParams(MP, MP))
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        col.gravity = Gravity.CENTER_HORIZONTAL
+        col.elevation = dpf(12)
+        val dm = resources.displayMetrics
+        val mw = if (m.w > 0) m.w.toFloat() else 1f
+        val mh = if (m.h > 0) m.h.toFloat() else 1f
+        val sc = Math.min(dm.widthPixels * 0.72f / mw, dm.heightPixels * 0.33f / mh)
+        val card = ImageView(this)
+        card.scaleType = ImageView.ScaleType.CENTER_CROP
+        card.round(dpf(28))
+        val first = Full.cache.get(m.id) ?: Thumbs.cache.get(m.id)
+        if (first != null) card.setImageBitmap(first)
+        if (first == null || Full.cache.get(m.id) == null) Full.load(this, m) { b -> card.setImageBitmap(b) }
+        col.addView(card, LinearLayout.LayoutParams((mw * sc).toInt(), (mh * sc).toInt()))
+
+        val menu = GlassFrame(this)
+        menu.glass.source = src
+        menu.glass.radius = dpf(28)
+        menu.glass.tint = glassPanelTint(this)
+        val mc = LinearLayout(this)
+        mc.orientation = LinearLayout.VERTICAL
+        mc.setPadding(dp(4), dp(6), dp(4), dp(6))
+        mc.elevation = dpf(12)
+        menu.addView(mc, FrameLayout.LayoutParams(MP, WC))
+        fun dismiss() {
+            col.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(160).start()
+            layer.animate().alpha(0f).setDuration(180).withEndAction { root.removeView(layer) }.start()
+        }
+        val fav = Store.has("fav", m.id)
+        val acts: List<Array<Any>> = if (trashMode) listOf(
+            arrayOf("arrow.counterclockwise", "Recover", false, { recover(listOf(m)) }),
+            arrayOf("trash", "Delete Permanently", true, { deleteForever(listOf(m)) })
+        ) else listOf(
+            arrayOf("document.on.document", "Copy", false, {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newUri(contentResolver, "media", m.uri))
+                toast("Disalin")
+            }),
+            arrayOf("square.and.arrow.up", "Share", false, { share(listOf(m)) }),
+            arrayOf("heart", if (fav) "Unfavorite" else "Favorite", false, { Store.toggle("fav", m.id); refreshAll() }),
+            arrayOf("plus.square.on.square", "Duplicate", false, {
+                Thread {
+                    val ok = Repo.duplicate(this, m)
+                    Thumbs.h.post { toast(if (ok) "Diduplikasi" else "Gagal menduplikasi"); if (ok) reload() }
+                }.start()
+            }),
+            arrayOf("eye.slash", "Hide", false, { Store.add("hid", listOf(m.id)); refreshAll() }),
+            arrayOf("person.2", "Add to Shared Album", false, { pickAlbum(listOf(m)) { } }),
+            arrayOf("trash", "Delete", true, { trash(listOf(m)) })
+        )
+        for ((i, ac) in acts.withIndex()) {
+            if (i > 0) mc.addView(menuDivider(this, false))
+            val row = menuRow(this, ac[0] as String, ac[1] as String, false, ac[2] as Boolean, false, true)
+            @Suppress("UNCHECKED_CAST")
+            val fn = ac[3] as () -> Unit
+            row.setOnClickListener { dismiss(); fn() }
+            mc.addView(row, LinearLayout.LayoutParams(MP, dp(46)))
+        }
+        col.addView(menu, LinearLayout.LayoutParams(dp(256), WC).apply { topMargin = dp(14) })
+        layer.addView(col, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
+        layer.setOnClickListener { dismiss() }
+        root.addView(layer, FrameLayout.LayoutParams(MP, MP))
+        layer.alpha = 0f
+        layer.animate().alpha(1f).setDuration(200).start()
+        col.scaleX = 0.82f; col.scaleY = 0.82f
+        col.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+        GlassHub.kick(700)
     }
 
     // ---- aksi ----
