@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private val stack = ArrayList<View>()
     private var viewer: Viewer? = null
     private var editor: Editor? = null
+    private var player: VideoPlayer? = null
     private var pending: (() -> Unit)? = null
     private var pendingDel: List<Media> = emptyList()
     private var pageP = 0f
@@ -213,6 +214,27 @@ class MainActivity : Activity() {
         refreshAll()
     }
 
+    fun openPlayer(m: Media) {
+        if (player != null) return
+        val p = VideoPlayer(this, m)
+        player = p
+        viewerLayer.addView(p, FrameLayout.LayoutParams(MP, MP))
+        p.alpha = 0f
+        p.animate().alpha(1f).setDuration(240).start()
+    }
+
+    fun closePlayer() {
+        val p = player ?: return
+        player = null
+        p.release()
+        p.animate().alpha(0f).setDuration(180).withEndAction { viewerLayer.removeView(p) }.start()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        player?.pause()
+    }
+
     fun openEditor(m: Media) {
         if (editor != null) return
         val e = Editor(this, m) { reload() }
@@ -231,6 +253,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val top = if (stack.isNotEmpty()) stack.last() else null
         when {
+            player != null -> closePlayer()
             editor != null -> closeEditor()
             viewer != null -> viewer!!.onBack()
             top is MediaScreen && top.selecting -> top.enterSelect(false)
@@ -247,6 +270,7 @@ class MainActivity : Activity() {
         val bg = GlassView(this)
         bg.source = src
         bg.radius = 0f
+        bg.blurMode = true
         bg.tint = 0xB8000000.toInt()
         bg.strong = 0f
         bg.elevation = 0f

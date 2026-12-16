@@ -102,8 +102,12 @@ class MediaScreen(
     private val back = GlassBtn(a, stage, 46, 46, listOf("back"))
     private val rightPill = GlassBtn(a, stage, 96, 46, listOf("filter", "more"))
     private val selBtn = GlassBtn(a, stage, 84, 46, emptyList(), "Select")
+    private val closeSel = GlassBtn(a, stage, 46, 46, listOf("xmark"))
     private val selBar = FrameLayout(a)
-    private val selLabel = a.tv("Show Selected (0)", 15f, a.cFg, true)
+    private val shareBtn = GlassBtn(a, stage, 56, 56, listOf(if (trashMode) "arrow.counterclockwise" else "share"))
+    private val delBtn = GlassBtn(a, stage, 56, 56, listOf("trash"))
+    private val showBtn = GlassBtn(a, stage, 190, 46, emptyList(), "Show Selected (0)")
+    private val selLabel: TextView get() = showBtn.tv!!
 
     inner class Adp : BaseAdapter() {
         override fun getCount() = items.size
@@ -158,6 +162,9 @@ class MediaScreen(
         }
         addView(rightPill, rightPill.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(108)))
         addView(selBtn, selBtn.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
+        addView(closeSel, closeSel.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
+        closeSel.visibility = View.GONE
+        closeSel.icons[0].setOnClickListener { enterSelect(false) }
         rightPill.icons[0].setOnClickListener { filterMenu() }
         rightPill.icons[1].setOnClickListener { moreMenu() }
         selBtn.setOnClickListener { enterSelect(!selecting) }
@@ -167,27 +174,23 @@ class MediaScreen(
     }
 
     private fun buildSelBar() {
-        val g = GlassView(a)
-        g.source = stage
-        selBar.addView(g, FrameLayout.LayoutParams(MP, MP))
-        val row = LinearLayout(a)
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.elevation = a.dpf(12)
-        val l = IconView(a, if (trashMode) "check" else "share")
-        val r = IconView(a, "trash")
-        row.addView(l, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
-        selLabel.gravity = Gravity.CENTER
-        row.addView(selLabel, LinearLayout.LayoutParams(0, WC, 1f))
-        row.addView(r, LinearLayout.LayoutParams(a.dp(52), a.dp(52)))
-        selBar.addView(row, FrameLayout.LayoutParams(MP, MP))
-        l.setOnClickListener { if (trashMode) a.recover(chosen()) else a.share(chosen()); if (trashMode) enterSelect(false) }
-        r.setOnClickListener {
+        selBar.clipChildren = false
+        showBtn.tv?.textSize = 15f
+        selBar.addView(shareBtn, shareBtn.params(Gravity.START or Gravity.CENTER_VERTICAL))
+        selBar.addView(showBtn, showBtn.params(Gravity.CENTER))
+        selBar.addView(delBtn, delBtn.params(Gravity.END or Gravity.CENTER_VERTICAL))
+        shareBtn.icons[0].setOnClickListener {
+            if (trashMode) {
+                a.recover(chosen()); enterSelect(false)
+            } else a.share(chosen())
+        }
+        delBtn.icons[0].setOnClickListener {
             if (trashMode) a.deleteForever(chosen()) else a.trash(chosen())
             enterSelect(false)
         }
-        selLabel.setOnClickListener { showSelected() }
+        showBtn.setOnClickListener { showSelected() }
         selBar.visibility = View.GONE
-        addView(selBar, FrameLayout.LayoutParams(a.dp(320), a.dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(selBar, FrameLayout.LayoutParams(MP, a.dp(56), Gravity.BOTTOM).apply { leftMargin = a.dp(16); rightMargin = a.dp(16) })
     }
 
     fun applyInsets() {
@@ -197,6 +200,7 @@ class MediaScreen(
         (subTv.layoutParams as FrameLayout.LayoutParams).topMargin = (if (isRoot) t + a.dp(8) else t + a.dp(62)) + a.dp(38)
         (rightPill.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         (selBtn.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
+        (closeSel.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         if (!isRoot) (back.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         (selBar.layoutParams as FrameLayout.LayoutParams).bottomMargin = a.insetB + a.dp(24)
         if (isRoot) scrim.layoutParams.height = t + a.dp(120)
@@ -218,7 +222,10 @@ class MediaScreen(
     fun enterSelect(on: Boolean) {
         selecting = on
         if (!on) sel.clear()
-        selBtn.tv?.text = if (on) "Done" else "Select"
+        selBtn.visibility = if (on) View.GONE else View.VISIBLE
+        closeSel.visibility = if (on) View.VISIBLE else View.GONE
+        (rightPill.layoutParams as FrameLayout.LayoutParams).rightMargin = a.dp(if (on) 70 else 108)
+        rightPill.requestLayout()
         selLabel.text = "Show Selected (${sel.size})"
         if (on) {
             selBar.visibility = View.VISIBLE

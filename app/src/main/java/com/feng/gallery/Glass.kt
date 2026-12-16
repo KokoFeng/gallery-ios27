@@ -61,36 +61,50 @@ object GlassHub {
 }
 
 /**
- * Liquid Glass (clear): backdrop diambil dari view [source], diburamkan lewat downscale,
- * lalu diberi saturasi, sheen, dan rim cahaya. [lens] > 1 membesarkan isi di bawah kaca.
+ * Liquid Glass CLEAR: gambar di belakang tetap tajam (tanpa blur), hanya dibelokkan di tepi kaca
+ * (refraksi lewat mesh warp), dengan tint tipis, sheen, dan rim cahaya.
+ * [lens] > 1 membesarkan isi di bawah kaca. [blurMode] hanya untuk scrim latar popup.
  */
 class GlassView(c: Context) : View(c) {
     var source: View? = null
     var drawSource: ((Canvas) -> Unit)? = null
     var radius = -1f
-    var tint: Int = if (c.isDark) 0x24FFFFFF else 0x10000000
+    var tint: Int = if (c.isDark) 0x30000000 else 0x22FFFFFF
     var lens = 1f
     var strong = 1f
+    var blurMode = false
 
     private var bmp: Bitmap? = null
     private val cv = Canvas()
     private val loc = IntArray(2)
     private val sloc = IntArray(2)
     private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+    private val pBlur = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val pSheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pRim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pEdge = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val path = Path()
+    private var verts: FloatArray? = null
+    private var mw = 0
+    private var mh = 0
+    private var px = IntArray(0)
+    private var tmp = IntArray(0)
 
     init {
         val cm = ColorMatrix()
-        cm.setSaturation(1.7f)
+        cm.setSaturation(1.18f)
         pBmp.colorFilter = ColorMatrixColorFilter(cm)
+        val cm2 = ColorMatrix()
+        cm2.setSaturation(1.6f)
+        pBlur.colorFilter = ColorMatrixColorFilter(cm2)
         pRim.style = Paint.Style.STROKE
+        pEdge.style = Paint.Style.STROKE
+        pEdge.color = 0x2EFFFFFF
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
                 o.setRoundRect(0, 0, v.width, v.height, rr())
-                o.alpha = 0.45f
+                o.alpha = 0.35f
             }
         }
         elevation = c.dpf(10)
@@ -120,25 +134,32 @@ class GlassView(c: Context) : View(c) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         pSheen.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(), intArrayOf(0x44FFFFFF, 0x00FFFFFF, 0x12FFFFFF),
+            0f, 0f, 0f, h.toFloat(), intArrayOf(0x2CFFFFFF, 0x00FFFFFF, 0x0CFFFFFF),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
         pRim.shader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0xE6FFFFFF.toInt(), 0x22FFFFFF, 0x22FFFFFF, 0xB8FFFFFF.toInt()),
+            intArrayOf(0xF0FFFFFF.toInt(), 0x26FFFFFF, 0x26FFFFFF, 0xC8FFFFFF.toInt()),
             floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP
         )
+        verts = null
         invalidateOutline()
     }
+
+    private fun bevel(): Float = min(width, height) * 0.30f
+    private fun margin(): Int = if (blurMode) 0 else (bevel() * 0.55f).toInt() + 3
 
     private fun capture() {
         val src = source ?: return
         val w = width
         val h = height
         if (w <= 0 || h <= 0 || !src.isAttachedToWindow) return
-        val s = 8f
-        val bw = max(1, (w / s).toInt())
-        val bh = max(1, (h / s).toInt())
+        val m = margin()
+        val fw = (w + 2 * m).toFloat()
+        val fh = (h + 2 * m).toFloat()
+        val s = if (blurMode) 1f / 8f else min(1f, Math.sqrt(520_000.0 / (fw * fh)).toFloat())
+        val bw = max(1, (fw * s).toInt())
+        val bh = max(1, (fh * s).toInt())
         var b = bmp
         if (b == null || b.width != bw || b.height != bh) {
             b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
@@ -154,7 +175,8 @@ class GlassView(c: Context) : View(c) {
         val cy = loc[1] - sloc[1] + h * sy / 2f
         val k = lens / sx
         cv.save()
-        cv.scale(bw / w.toFloat(), bh / h.toFloat())
+        cv.scale(bw / fw, bh / fh)
+        cv.translate(m.toFloat(), m.toFloat())
         cv.translate(w / 2f, h / 2f)
         cv.scale(k, k)
         cv.translate(-cx, -cy)
@@ -164,12 +186,93 @@ class GlassView(c: Context) : View(c) {
         } catch (e: Throwable) {
         }
         cv.restore()
-        blur(b, 2)
-        blur(b, 2)
+        if (blurMode) {
+            blur(b, 2)
+            blur(b, 2)
+        }
     }
 
-    private var px = IntArray(0)
-    private var tmp = IntArray(0)
+    /** Mesh refraksi: pita tepi (bevel) menekan isi dari luar sehingga tepi kaca terlihat "membelokkan" gambar. */
+    private fun buildMesh() {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val m = margin().toFloat()
+        val fw = w + 2 * m
+        val fh = h + 2 * m
+        val unit = context.dpf(6)
+        mw = (fw / unit).toInt().coerceIn(8, 56)
+        mh = (fh / unit).toInt().coerceIn(6, 56)
+        val v = FloatArray((mw + 1) * (mh + 1) * 2)
+        val r = rr()
+        val hx = w / 2f
+        val hy = h / 2f
+        val bv = bevel()
+        val aOut = bv * 0.55f
+        var idx = 0
+        for (j in 0..mh) for (i in 0..mw) {
+            val sx = -m + i * (fw / mw)
+            val sy = -m + j * (fh / mh)
+            val ppx = sx - hx
+            val ppy = sy - hy
+            val qx = abs(ppx) - (hx - r)
+            val qy = abs(ppy) - (hy - r)
+            val ox = max(qx, 0f)
+            val oy = max(qy, 0f)
+            val len = Math.sqrt((ox * ox + oy * oy).toDouble()).toFloat()
+            val sd = len + min(max(qx, qy), 0f) - r
+            val nx: Float
+            val ny: Float
+            if (qx > 0f && qy > 0f && len > 0f) {
+                nx = (if (ppx < 0) -1f else 1f) * ox / len
+                ny = (if (ppy < 0) -1f else 1f) * oy / len
+            } else if (qx > qy) {
+                nx = if (ppx < 0) -1f else 1f; ny = 0f
+            } else {
+                nx = 0f; ny = if (ppy < 0) -1f else 1f
+            }
+            val u = when {
+                sd <= -bv -> sd
+                sd <= aOut -> -bv + (sd + bv) * (bv / (bv + aOut))
+                else -> sd - aOut
+            }
+            v[idx++] = sx + nx * (u - sd)
+            v[idx++] = sy + ny * (u - sd)
+        }
+        verts = v
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val r = rr()
+        rect.set(0f, 0f, w, h)
+        path.reset()
+        path.addRoundRect(rect, r, r, Path.Direction.CW)
+        capture()
+        c.save()
+        c.clipPath(path)
+        val b = bmp
+        if (b != null) {
+            if (blurMode) c.drawBitmap(b, null, rect, pBlur) else {
+                if (verts == null) buildMesh()
+                c.drawBitmapMesh(b, mw, mh, verts!!, 0, null, 0, pBmp)
+            }
+        }
+        c.drawColor(tint)
+        c.drawRect(rect, pSheen)
+        if (!blurMode) {
+            pEdge.strokeWidth = context.dpf(6)
+            c.drawRoundRect(rect, r, r, pEdge)
+        }
+        c.restore()
+        val sw = context.dpf(1.4f)
+        pRim.strokeWidth = sw
+        pRim.alpha = (255 * strong).toInt().coerceIn(0, 255)
+        rect.inset(sw / 2f, sw / 2f)
+        val rr2 = max(0f, r - sw / 2f)
+        c.drawRoundRect(rect, rr2, rr2, pRim)
+    }
 
     private fun blur(b: Bitmap, r: Int) {
         val w = b.width
@@ -208,30 +311,6 @@ class GlassView(c: Context) : View(c) {
                 sb += (add and 255) - (sub and 255)
             }
         }
-    }
-
-    override fun onDraw(c: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val r = rr()
-        rect.set(0f, 0f, w, h)
-        path.reset()
-        path.addRoundRect(rect, r, r, Path.Direction.CW)
-        capture()
-        c.save()
-        c.clipPath(path)
-        val b = bmp
-        if (b != null) c.drawBitmap(b, null, rect, pBmp)
-        c.drawColor(tint)
-        c.drawRect(rect, pSheen)
-        c.restore()
-        val sw = context.dpf(1.4f)
-        pRim.strokeWidth = sw
-        pRim.alpha = (255 * strong).toInt().coerceIn(0, 255)
-        rect.inset(sw / 2f, sw / 2f)
-        val rr2 = max(0f, r - sw / 2f)
-        c.drawRoundRect(rect, rr2, rr2, pRim)
     }
 }
 
@@ -554,7 +633,7 @@ fun menuDivider(c: Context, big: Boolean): View {
     return v
 }
 
-fun glassPanelTint(c: Context): Int = if (c.isDark) 0xA0101014.toInt() else 0xB8F4F4F8.toInt()
+fun glassPanelTint(c: Context): Int = if (c.isDark) 0x990A0A0E.toInt() else 0xA8FFFFFF.toInt()
 
 fun showGlassMenu(root: FrameLayout, src: View, anchor: View, items: List<Pair<String, () -> Unit>>) =
     showGlassMenuMI(root, src, anchor, items.map { MI(it.first, act = it.second) })

@@ -284,15 +284,7 @@ class Viewer(
         chrome.addView(midPill, midPill.params(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 0, 0, b))
         chrome.addView(trashBtn, trashBtn.params(Gravity.BOTTOM or Gravity.END, 0, 0, a.dp(14), b))
         chrome.addView(play, play.params(Gravity.CENTER))
-        play.icons[0].setOnClickListener {
-            pager.current()?.let { m ->
-                try {
-                    a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, m.mime.ifEmpty { "video/*" }).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                } catch (e: Exception) {
-                    a.toast("Tidak ada pemutar video")
-                }
-            }
-        }
+        play.icons[0].setOnClickListener { pager.current()?.let { m -> a.openPlayer(m) } }
         backBtn.icons[0].setOnClickListener { a.closeViewer() }
         moreBtn.icons[0].setOnClickListener { menu() }
         shareBtn.icons[0].setOnClickListener { pager.current()?.let { a.share(listOf(it)) } }
