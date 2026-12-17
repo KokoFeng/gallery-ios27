@@ -113,6 +113,7 @@ class Timeline(val a: MainActivity, val onDay: (Long) -> Unit, val onYear: (Int)
         card.addView(t, FrameLayout.LayoutParams(WC, WC, Gravity.TOP or Gravity.START).apply { setMargins(a.dp(18), a.dp(14), 0, 0) })
         card.round(a.dpf(28))
         card.setOnClickListener { onYear(y.year) }
+        card.springPress(0.97f)
         row.addView(card, FrameLayout.LayoutParams(w, (w * 0.82f).toInt()))
         row.layoutParams = AbsListView.LayoutParams(MP, WC)
         return row
@@ -130,6 +131,7 @@ class Timeline(val a: MainActivity, val onDay: (Long) -> Unit, val onYear: (Int)
         f.addView(d, FrameLayout.LayoutParams(WC, WC, Gravity.TOP or Gravity.START).apply { setMargins(a.dp(10), a.dp(8), 0, 0) })
         f.round(a.dpf(16))
         f.setOnClickListener { onDay(t.start) }
+        f.springPress(0.95f)
         f.layoutParams = LinearLayout.LayoutParams(w, h)
         return f
     }

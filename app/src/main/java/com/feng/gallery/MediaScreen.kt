@@ -52,6 +52,8 @@ class Cell(c: Context) : FrameLayout(c) {
     private val dur = c.tv("", 11f, Color.WHITE, true)
     private val heart = IconView(c, "heart")
     private val ring = Check(c)
+    private var lastId = -1L
+    private var lastSel = false
 
     init {
         img.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -72,7 +74,21 @@ class Cell(c: Context) : FrameLayout(c) {
         ring.visibility = if (selecting) View.VISIBLE else View.GONE
         ring.on = selected
         dur.visibility = if (m.video && !selecting) View.VISIBLE else View.GONE
-        img.alpha = if (selected) 0.75f else 1f
+        val changed = lastId == m.id && lastSel != selected && selecting
+        val target = if (selected) 0.88f else 1f
+        if (changed) {
+            ring.animate().cancel()
+            ring.scaleX = 0.3f; ring.scaleY = 0.3f
+            ring.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.OvershootInterpolator(3.2f)).start()
+            img.animate().scaleX(target).scaleY(target).setDuration(360).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+        } else {
+            img.animate().cancel()
+            img.scaleX = target; img.scaleY = target
+            ring.scaleX = 1f; ring.scaleY = 1f
+        }
+        img.alpha = 1f
+        lastId = m.id
+        lastSel = selected
     }
 
     override fun onMeasure(w: Int, h: Int) {

@@ -17,6 +17,7 @@ import android.view.ScaleGestureDetector
 import android.view.VelocityTracker
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -290,6 +291,9 @@ class Viewer(
         shareBtn.icons[0].setOnClickListener { pager.current()?.let { a.share(listOf(it)) } }
         midPill.icons[0].setOnClickListener {
             pager.current()?.let { Store.toggle("fav", it.id); refreshHeart() }
+            midPill.icons[0].animate().cancel()
+            midPill.icons[0].scaleX = 0.6f; midPill.icons[0].scaleY = 0.6f
+            midPill.icons[0].animate().scaleX(1f).scaleY(1f).setDuration(480).setInterpolator(OvershootInterpolator(4f)).start()
         }
         midPill.icons[1].setOnClickListener { pager.current()?.let { showInfo(it) } }
         midPill.icons[2].setOnClickListener {

@@ -174,6 +174,7 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
         circle.addView(iv, FrameLayout.LayoutParams(MP, MP))
         row.addView(circle, LinearLayout.LayoutParams(a.dp(36), a.dp(36)))
         row.setOnClickListener { click() }
+        row.springPress(0.98f)
         return row
     }
 
@@ -213,6 +214,7 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
                 lk.padDp = 7f
                 row.addView(lk, LinearLayout.LayoutParams(a.dp(28), a.dp(28)))
             } else row.addView(a.tv(r.get().size.toString(), 16f, a.cSub))
+            row.springPress(0.98f)
             row.setOnClickListener {
                 if (r.lock) a.authThen { a.openCollection(r.label, r.get, r.trash) } else a.openCollection(r.label, r.get, r.trash)
             }
@@ -285,6 +287,7 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
                     nm.maxLines = 1
                     cell.addView(nm)
                     cell.addView(a.tv(g.value.size.toString(), 13f, a.cSub).apply { setPadding(a.dp(4), 0, 0, a.dp(14)) })
+                    cell.springPress(0.96f)
                     cell.setOnClickListener { a.openCollection(g.key, { Repo.visible().filter { it.bucket.ifEmpty { "Other" } == g.key } }, false) }
                 }
                 line.addView(cell, LinearLayout.LayoutParams(cw, WC).apply { if (k == 1) leftMargin = a.dp(12) })
@@ -337,6 +340,7 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
                     lb.maxLines = 1
                     chip.addView(lb)
                     chip.setOnClickListener { a.openCollection(t.second, t.third, false) }
+                    chip.springPress(0.95f)
                     line.addView(chip, LinearLayout.LayoutParams(chipW, a.dp(52)).apply { if (k == 1) leftMargin = a.dp(10) })
                 }
                 b.addView(line, LinearLayout.LayoutParams(MP, WC).apply { bottomMargin = a.dp(10) })

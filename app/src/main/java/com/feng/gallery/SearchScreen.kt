@@ -207,6 +207,7 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
         t.setShadowLayer(4f, 0f, 1f, Color.BLACK)
         f.addView(t, FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM or Gravity.START).apply { setMargins(a.dp(10), 0, a.dp(6), a.dp(8)) })
         f.round(a.dpf(22))
+        f.springPress(0.95f)
         f.setOnClickListener {
             hideKeyboard()
             a.openCollection(label, { Store.recent(key).mapNotNull { id -> Repo.visible().firstOrNull { it.id == id } } }, false)
@@ -219,6 +220,7 @@ class SearchScreen(val a: MainActivity) : FrameLayout(a) {
         val t = a.tv(text, 17f, a.cFg)
         t.setPadding(a.dp(18), a.dp(11), a.dp(18), a.dp(11))
         t.background = GradientDrawable().apply { setColor(a.cCard); cornerRadius = a.dpf(24) }
+        t.springPress(0.95f)
         t.setOnClickListener { et.setText(text); et.setSelection(text.length); hideKeyboard(); sugg.visibility = View.GONE }
         return t
     }

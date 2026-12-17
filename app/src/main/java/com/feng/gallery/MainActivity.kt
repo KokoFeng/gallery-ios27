@@ -249,8 +249,10 @@ class MainActivity : Activity() {
         screens.addView(v, FrameLayout.LayoutParams(MP, MP))
         stack.add(v)
         v.translationX = root.width.toFloat()
-        v.animate().translationX(0f).setDuration(340).setInterpolator(DecelerateInterpolator(2f))
+        v.animate().translationX(0f).setDuration(400).setInterpolator(DecelerateInterpolator(2.4f))
             .withEndAction { if (stack.isNotEmpty()) baseLayer.visibility = View.INVISIBLE }.start()
+        val under: View = if (stack.size >= 2) stack[stack.size - 2] else baseLayer
+        under.animate().translationX(-root.width * 0.24f).alpha(0.88f).setDuration(400).setInterpolator(DecelerateInterpolator(2.4f)).start()
         GlassHub.kick(450)
     }
 
@@ -258,8 +260,10 @@ class MainActivity : Activity() {
         if (stack.isEmpty()) return
         val v = stack.removeAt(stack.lastIndex)
         if (v is SearchScreen) v.hideKeyboard()
-        baseLayer.visibility = View.VISIBLE
-        v.animate().translationX(root.width.toFloat()).setDuration(300).setInterpolator(DecelerateInterpolator(1.5f))
+        val under: View = if (stack.isNotEmpty()) stack.last() else baseLayer
+        under.visibility = View.VISIBLE
+        under.animate().translationX(0f).alpha(1f).setDuration(380).setInterpolator(DecelerateInterpolator(2.2f)).start()
+        v.animate().translationX(root.width.toFloat()).setDuration(380).setInterpolator(DecelerateInterpolator(2.2f))
             .withEndAction { screens.removeView(v) }.start()
         GlassHub.kick(400)
     }
@@ -404,8 +408,10 @@ class MainActivity : Activity() {
             val row = menuRow(this, ac[0] as String, ac[1] as String, false, ac[2] as Boolean, false, true)
             @Suppress("UNCHECKED_CAST")
             val fn = ac[3] as () -> Unit
-            row.setOnClickListener { dismiss(); fn() }
+            pressFx(this, row)
+            row.setOnClickListener { row.postDelayed({ dismiss(); fn() }, 120) }
             mc.addView(row, LinearLayout.LayoutParams(MP, dp(46)))
+            enterFx(this, row, i)
         }
         col.addView(menu, LinearLayout.LayoutParams(dp(256), WC).apply { topMargin = dp(14) })
         layer.addView(col, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))

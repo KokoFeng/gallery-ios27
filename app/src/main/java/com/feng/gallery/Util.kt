@@ -52,6 +52,18 @@ fun Context.tv(t: String, sp: Float, col: Int = cFg, bold: Boolean = false): Tex
     return v
 }
 
+/** Umpan balik sentuh iOS 27: mengecil sedikit lalu memantul kembali. */
+fun View.springPress(scale: Float = 0.96f) {
+    setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> v.animate().scaleX(scale).scaleY(scale).setDuration(110).start()
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                v.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(2.6f)).start()
+        }
+        false
+    }
+}
+
 fun View.round(r: Float) {
     outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(v: View, o: Outline) {

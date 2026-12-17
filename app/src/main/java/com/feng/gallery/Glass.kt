@@ -8,6 +8,7 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
@@ -32,6 +33,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Loop render ringan: hanya jalan selama ada gerakan, supaya kaca ikut "hidup" saat scroll / drag. */
+val Context.glassFg: Int get() = if (isDark) 0xFFF2F2F7.toInt() else 0xFF1C1C1E.toInt()
+
 object GlassHub {
     private val views = ArrayList<GlassView>()
     private var until = 0L
@@ -69,11 +72,11 @@ class GlassView(c: Context) : View(c) {
     var source: View? = null
     var drawSource: ((Canvas) -> Unit)? = null
     var radius = -1f
-    var tint: Int = if (c.isDark) 0x30000000 else 0x22FFFFFF
+    var tint: Int = if (c.isDark) 0x241A1F2A else 0x1CFFFFFF
     var lens = 1f
     var strong = 1f
     var blurMode = false
-    var blurDp = 3.5f
+    var blurDp = 2.2f
 
     private var bmp: Bitmap? = null
     private val cv = Canvas()
@@ -95,23 +98,25 @@ class GlassView(c: Context) : View(c) {
 
     init {
         val cm = ColorMatrix()
-        cm.setSaturation(1.18f)
+        cm.setSaturation(1.03f)
         pBmp.colorFilter = ColorMatrixColorFilter(cm)
         val cm2 = ColorMatrix()
-        cm2.setSaturation(1.6f)
+        cm2.setSaturation(1.25f)
         pBlur.colorFilter = ColorMatrixColorFilter(cm2)
         pRim.style = Paint.Style.STROKE
         pEdge.style = Paint.Style.STROKE
-        pEdge.color = 0x38FFFFFF
+        pEdge.color = 0x0CFFFFFF
         pInner.style = Paint.Style.STROKE
-        pInner.color = 0x40FFFFFF
+        pInner.color = 0x12FFFFFF
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
                 o.setRoundRect(0, 0, v.width, v.height, rr())
-                o.alpha = 0.35f
+                o.alpha = 0.16f
             }
         }
         elevation = c.dpf(10)
+        outlineSpotShadowColor = 0x1A000000
+        outlineAmbientShadowColor = 0x0C000000
     }
 
     private fun rr(): Float = if (radius < 0) min(width, height) / 2f else radius
@@ -138,20 +143,21 @@ class GlassView(c: Context) : View(c) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         pSheen.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(), intArrayOf(0x40FFFFFF, 0x00FFFFFF, 0x14FFFFFF),
+            0f, 0f, 0f, h.toFloat(), intArrayOf(0x1CFFFFFF, 0x00FFFFFF, 0x0AFFFFFF),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
         pRim.shader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
-            intArrayOf(0xF0FFFFFF.toInt(), 0x26FFFFFF, 0x26FFFFFF, 0xC8FFFFFF.toInt()),
-            floatArrayOf(0f, 0.4f, 0.6f, 1f), Shader.TileMode.CLAMP
+            intArrayOf(0x78FFFFFF, 0x2CFFFFFF, 0x0EFFFFFF, 0x0EFFFFFF, 0x2CFFFFFF, 0x66FFFFFF),
+            floatArrayOf(0f, 0.16f, 0.36f, 0.64f, 0.84f, 1f), Shader.TileMode.CLAMP
         )
         verts = null
         invalidateOutline()
     }
 
-    private fun bevel(): Float = min(width, height) * 0.30f
-    private fun margin(): Int = if (blurMode) 0 else (bevel() * 0.55f).toInt() + 3
+    private fun bevel(): Float = min(width, height) * 0.28f
+    private val bevelK = 0.30f
+    private fun margin(): Int = if (blurMode) 0 else (bevel() * bevelK).toInt() + 3
 
     private fun capture() {
         val src = source ?: return
@@ -216,7 +222,7 @@ class GlassView(c: Context) : View(c) {
         val hx = w / 2f
         val hy = h / 2f
         val bv = bevel()
-        val aOut = bv * 0.55f
+        val aOut = bv * bevelK
         var idx = 0
         for (j in 0..mh) for (i in 0..mw) {
             val sx = -m + i * (fw / mw)
@@ -239,9 +245,13 @@ class GlassView(c: Context) : View(c) {
             } else {
                 nx = 0f; ny = if (ppy < 0) -1f else 1f
             }
+            // profil halus: kemiringan kontinu di batas bevel (tidak ada tepi tajam)
             val u = when {
                 sd <= -bv -> sd
-                sd <= aOut -> -bv + (sd + bv) * (bv / (bv + aOut))
+                sd <= aOut -> {
+                    val xx = (sd + bv) / (bv + aOut)
+                    -bv + bv * (xx + bevelK * xx * (1f - xx))
+                }
                 else -> sd - aOut
             }
             v[idx++] = sx + nx * (u - sd)
@@ -271,19 +281,19 @@ class GlassView(c: Context) : View(c) {
         c.drawColor(tint)
         c.drawRect(rect, pSheen)
         if (!blurMode) {
-            pEdge.strokeWidth = context.dpf(8)
+            pEdge.strokeWidth = context.dpf(5)
             c.drawRoundRect(rect, r, r, pEdge)
         }
         c.restore()
-        val sw = context.dpf(1.4f)
+        val sw = context.dpf(0.9f)
         pRim.strokeWidth = sw
         pRim.alpha = (255 * strong).toInt().coerceIn(0, 255)
         rect.inset(sw / 2f, sw / 2f)
         val rr2 = max(0f, r - sw / 2f)
         c.drawRoundRect(rect, rr2, rr2, pRim)
         if (!blurMode) {
-            val gi = context.dpf(2.4f)
-            pInner.strokeWidth = context.dpf(0.8f)
+            val gi = context.dpf(2.0f)
+            pInner.strokeWidth = context.dpf(0.6f)
             rect.inset(gi, gi)
             c.drawRoundRect(rect, max(0f, rr2 - gi), max(0f, rr2 - gi), pInner)
         }
@@ -410,7 +420,7 @@ class GlassBtn(
         row.gravity = Gravity.CENTER
         row.elevation = c.dpf(12)
         addView(row, FrameLayout.LayoutParams(MP, MP))
-        val col = if (dark) Color.WHITE else c.cFg
+        val col = if (dark) 0xFFF4F4F8.toInt() else c.glassFg
         for (k in kinds) {
             val iv = IconView(c, k)
             iv.color = col
@@ -433,9 +443,9 @@ class GlassBtn(
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> animate().scaleX(1.12f).scaleY(1.12f).setDuration(120).setInterpolator(DecelerateInterpolator()).start()
+            MotionEvent.ACTION_DOWN -> animate().scaleX(1.08f).scaleY(1.08f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(OvershootInterpolator(3f)).start()
+                animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(OvershootInterpolator(2.6f)).start()
         }
         GlassHub.kick(500)
         return super.dispatchTouchEvent(ev)
@@ -465,7 +475,7 @@ class LiquidTabs(
     private var running = false
     private var last = 0L
     var sel = 0
-    private val fg = if (dark) Color.WHITE else c.cFg
+    private val fg = if (dark || c.isDark) 0xFFEEF0F4.toInt() else 0xFF2A2A2E.toInt()
     private val ev = ArgbEvaluator()
 
     init {
@@ -473,7 +483,7 @@ class LiquidTabs(
         clipToPadding = false
         if (dark) bar.tint = 0x2AFFFFFF
         thumb.tint = if (dark || c.isDark) 0x40FFFFFF else 0x38FFFFFF
-        thumb.strong = 1.3f
+        thumb.strong = 1.0f
         thumb.elevation = c.dpf(16)
         addView(bar, FrameLayout.LayoutParams(MP, MP))
         val m = c.dp(4)
@@ -623,6 +633,35 @@ class GlassFrame(c: Context) : FrameLayout(c) {
     }
 }
 
+/** Efek sentuh menu iOS 27: kapsul highlight lembut + pegas saat dilepas. */
+fun pressFx(c: Context, row: View) {
+    val d = GradientDrawable()
+    d.cornerRadius = c.dpf(18)
+    d.setColor(0x00FFFFFF)
+    row.background = d
+    row.setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                d.setColor(if (c.isDark) 0x2AFFFFFF else 0x1E000000)
+                v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                d.setColor(0x00FFFFFF)
+                v.animate().scaleX(1f).scaleY(1f).setDuration(320).setInterpolator(OvershootInterpolator(3f)).start()
+            }
+        }
+        false
+    }
+}
+
+fun enterFx(c: Context, row: View, i: Int, fromX: Float = 0f) {
+    row.alpha = 0f
+    row.translationY = c.dpf(8)
+    row.translationX = fromX
+    row.animate().alpha(1f).translationY(0f).translationX(0f).setStartDelay(i * 22L).setDuration(300)
+        .setInterpolator(DecelerateInterpolator(2f)).start()
+}
+
 fun menuRow(c: Context, icon: String?, label: String, checked: Boolean, danger: Boolean, chevron: Boolean, reserve: Boolean): LinearLayout {
     val row = LinearLayout(c)
     row.gravity = Gravity.CENTER_VERTICAL
@@ -679,8 +718,9 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
     fun dismiss() {
         box.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(160).withEndAction { root.removeView(layer) }.start()
     }
-    fun fill(list: List<MI>, title: String?, back: (() -> Unit)?) {
+    fun fill(list: List<MI>, title: String?, back: (() -> Unit)?, fromX: Float = 0f) {
         col.removeAllViews()
+        var idx = 0
         if (title != null) {
             val h = LinearLayout(c)
             h.gravity = Gravity.CENTER_VERTICAL
@@ -702,13 +742,15 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
             }
             if (prevRow) col.addView(menuDivider(c, false))
             val row = menuRow(c, mi.icon, mi.label, mi.checked, mi.danger, mi.sub != null, reserve)
+            pressFx(c, row)
             row.setOnClickListener {
                 val sb = mi.sub
-                if (sb != null) fill(sb, mi.label) { fill(list, title, back) } else {
-                    dismiss(); mi.act()
+                if (sb != null) fill(sb, mi.label, { fill(list, title, back, -c.dpf(26)) }, c.dpf(26)) else {
+                    row.postDelayed({ dismiss(); mi.act() }, 120)
                 }
             }
             col.addView(row, LinearLayout.LayoutParams(WC, c.dp(44)))
+            enterFx(c, row, idx++, fromX)
             prevRow = true
         }
         GlassHub.kick(300)
