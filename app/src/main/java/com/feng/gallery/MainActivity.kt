@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -14,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -31,6 +33,10 @@ class MainActivity : Activity() {
     private lateinit var col: CollectionsPage
     private lateinit var tabs: LiquidTabs
     private lateinit var searchBtn: GlassBtn
+    private lateinit var libCircle: GlassBtn
+    private lateinit var segTabs: LiquidTabs
+    private lateinit var xBtn: GlassBtn
+    private var barMode = 0
     var insetT = 0
     var insetB = 0
     var imeB = 0
@@ -94,6 +100,29 @@ class MainActivity : Activity() {
         searchBtn.bg.drawSource = { c -> if (pageP < 0.5f) lib.stage.draw(c) else col.stage.draw(c) }
         searchBtn.icons[0].setOnClickListener { search() }
         tabLayer.addView(searchBtn, searchBtn.params(Gravity.BOTTOM or Gravity.END, 0, 0, dp(20), dp(16)))
+        // bar alternatif: [Library] [Years | Months | All] [Search] / [Years | Months | All] [X]
+        val ds: (Canvas) -> Unit = { c -> if (pageP < 0.5f) lib.stage.draw(c) else col.stage.draw(c) }
+        val sw = resources.displayMetrics.widthPixels
+        val segTab = Math.min(dp(90) * 3, sw - dp(158)) / 3
+        libCircle = GlassBtn(this, pages, 52, 52, listOf("photo.on.rectangle"))
+        libCircle.bg.drawSource = ds
+        libCircle.icons[0].color = BLUE
+        libCircle.icons[0].padDp = 11f
+        segTabs = LiquidTabs(this, listOf("Years", "Months", "All"), listOf(null, null, null), segTab, dp(52), false, { }, { i -> setLibraryMode(i) })
+        segTabs.setSource(pages, ds)
+        segTabs.jump(2)
+        xBtn = GlassBtn(this, pages, 52, 52, listOf("xmark"))
+        xBtn.bg.drawSource = ds
+        tabLayer.addView(libCircle, libCircle.params(Gravity.BOTTOM or Gravity.START, dp(14), 0, 0, dp(16)))
+        tabLayer.addView(segTabs, FrameLayout.LayoutParams(segTab * 3, dp(52), Gravity.BOTTOM or Gravity.START).apply {
+            leftMargin = dp(74); bottomMargin = dp(16)
+        })
+        tabLayer.addView(xBtn, xBtn.params(Gravity.BOTTOM or Gravity.END, 0, 0, dp(14), dp(16)))
+        for (v in listOf<View>(libCircle, segTabs, xBtn)) {
+            v.alpha = 0f; v.visibility = View.INVISIBLE; v.scaleX = 0.85f; v.scaleY = 0.85f
+        }
+        libCircle.icons[0].setOnClickListener { barMode = 0; applyBar() }
+        xBtn.icons[0].setOnClickListener { segTabs.select(2); setLibraryMode(2) }
         baseLayer.addView(tabLayer, FrameLayout.LayoutParams(MP, MP))
 
         root.addView(baseLayer, FrameLayout.LayoutParams(MP, MP))
@@ -107,6 +136,9 @@ class MainActivity : Activity() {
     private fun relayout() {
         (tabs.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
         (searchBtn.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
+        (libCircle.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
+        (segTabs.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
+        (xBtn.layoutParams as FrameLayout.LayoutParams).bottomMargin = insetB + dp(16)
         lib.applyInsets()
         col.applyInsets()
         for (v in stack) {
@@ -158,6 +190,47 @@ class MainActivity : Activity() {
         val f = window.decorView.systemUiVisibility
         val nf = if (light) f or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else f and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
         if (nf != f) window.decorView.systemUiVisibility = nf
+    }
+
+    private fun fade(v: View, on: Boolean) {
+        v.animate().cancel()
+        if (on) {
+            v.visibility = View.VISIBLE
+            v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300).setInterpolator(OvershootInterpolator(1.4f)).start()
+        } else {
+            v.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(180).withEndAction { v.visibility = View.INVISIBLE }.start()
+        }
+    }
+
+    private fun applyBar() {
+        val m = barMode
+        fade(tabs, m == 0)
+        fade(libCircle, m == 1)
+        fade(segTabs, m >= 1)
+        fade(searchBtn, m <= 1)
+        fade(xBtn, m == 2)
+        segTabs.animate().translationX(if (m == 2) -dp(60).toFloat() else 0f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
+        GlassHub.kick(500)
+    }
+
+    /** Dipanggil saat Library di-scroll: ke atas (foto lama) -> bar Years/Months/All, ke bawah -> tab biasa. */
+    fun onLibScroll(up: Boolean) {
+        if (stack.isNotEmpty() || pageP > 0.5f || lib.selecting) return
+        if (barMode == 0 && up) {
+            barMode = 1; applyBar()
+        } else if (barMode == 1 && !up) {
+            barMode = 0; applyBar()
+        }
+    }
+
+    /** 0 = Years, 1 = Months, 2 = All */
+    fun setLibraryMode(i: Int) {
+        lib.changeViewMode(i)
+        val nm = if (i == 2) 1 else 2
+        if (barMode != nm) {
+            barMode = nm; applyBar()
+        }
+        if (segTabs.sel != i) segTabs.select(i)
     }
 
     fun onSelectMode(s: MediaScreen, on: Boolean) {

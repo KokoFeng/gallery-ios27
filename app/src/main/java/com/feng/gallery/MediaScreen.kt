@@ -90,7 +90,11 @@ class MediaScreen(
     var selecting = false
     private var sortMode = 0
     private var type = 0
-    private var cols = 5
+    private var cols = Store.get("cols").toIntOrNull()?.coerceIn(1, 15) ?: 5
+    var viewMode = 2
+    private var lastY = 0
+    private var acc = 0
+    private val timeline = Timeline(a, { start -> jumpDay(start) }, { y -> jumpYear(y) })
     private var scrolled = false
     val stage = FrameLayout(a)
     private val grid = GridView(a)
@@ -144,9 +148,31 @@ class MediaScreen(
             override fun onScroll(v: AbsListView?, f: Int, vis: Int, tot: Int) {
                 updateSub(f, vis)
                 GlassHub.kick(200)
+                if (isRoot && viewMode == 2 && !selecting && vis > 0) {
+                    val c0 = grid.getChildAt(0)
+                    if (c0 != null) {
+                        val rowH = c0.height + a.dp(1)
+                        val y = (f / max(1, cols)) * rowH - c0.top
+                        val dy = y - lastY
+                        lastY = y
+                        if (Math.abs(dy) < rowH * 3) {
+                            if (dy.toLong() * acc < 0) acc = 0
+                            acc += dy
+                            if (acc < -a.dp(40)) {
+                                a.onLibScroll(true); acc = 0
+                            } else if (acc > a.dp(40)) {
+                                a.onLibScroll(false); acc = 0
+                            }
+                        }
+                    }
+                }
             }
         })
         stage.addView(grid, FrameLayout.LayoutParams(MP, MP))
+        stage.addView(timeline.yearsList, FrameLayout.LayoutParams(MP, MP))
+        stage.addView(timeline.monthsList, FrameLayout.LayoutParams(MP, MP))
+        timeline.yearsList.visibility = View.GONE
+        timeline.monthsList.visibility = View.GONE
         addView(stage, FrameLayout.LayoutParams(MP, MP))
         addView(empty, FrameLayout.LayoutParams(WC, WC, Gravity.CENTER))
         if (isRoot) {
@@ -196,6 +222,7 @@ class MediaScreen(
     fun applyInsets() {
         val t = a.insetT
         grid.setPadding(0, if (isRoot) 0 else t + a.dp(124), 0, a.insetB + a.dp(110))
+        timeline.applyInsets()
         (titleTv.layoutParams as FrameLayout.LayoutParams).topMargin = if (isRoot) t + a.dp(8) else t + a.dp(62)
         (subTv.layoutParams as FrameLayout.LayoutParams).topMargin = (if (isRoot) t + a.dp(8) else t + a.dp(62)) + a.dp(38)
         (rightPill.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
@@ -262,6 +289,39 @@ class MediaScreen(
         }
         updateSub(grid.firstVisiblePosition, max(1, grid.childCount))
         selLabel.text = "Show Selected (${sel.size})"
+        if (viewMode != 2) timeline.build(items)
+    }
+
+    /** 0 = Years, 1 = Months, 2 = All */
+    fun changeViewMode(m: Int) {
+        viewMode = m
+        grid.visibility = if (m == 2) View.VISIBLE else View.GONE
+        timeline.yearsList.visibility = if (m == 0) View.VISIBLE else View.GONE
+        timeline.monthsList.visibility = if (m == 1) View.VISIBLE else View.GONE
+        val hv = if (m == 2) View.VISIBLE else View.GONE
+        titleTv.visibility = hv; subTv.visibility = hv; rightPill.visibility = hv
+        if (!selecting) selBtn.visibility = hv
+        scrim.visibility = hv
+        if (m != 2) {
+            timeline.build(items)
+            val l = if (m == 0) timeline.yearsList else timeline.monthsList
+            l.post { l.setSelection(max(0, (if (m == 0) timeline.lastYear() else timeline.lastMonth()))) }
+        }
+        GlassHub.kick(400)
+    }
+
+    private fun jumpYear(y: Int) {
+        a.setLibraryMode(1)
+        val l = timeline.monthsList
+        l.post { l.setSelection(timeline.monthIndexForYear(y)) }
+    }
+
+    private fun jumpDay(start: Long) {
+        a.setLibraryMode(2)
+        grid.post {
+            val idx = items.indexOfFirst { it.date >= start }
+            if (idx >= 0) grid.setSelection(idx)
+        }
     }
 
     private fun updateSub(first: Int, count: Int) {
@@ -287,19 +347,28 @@ class MediaScreen(
                 MI("Videos", type == 2) { type = 2; scrolled = false; refresh() },
                 MI("Favorites", type == 3) { type = 3; scrolled = false; refresh() }
             )),
-            MI("View Options", sub = listOf(
-                MI("3 Columns", cols == 3) { setCols(3) },
-                MI("5 Columns", cols == 5) { setCols(5) },
-                MI("7 Columns", cols == 7) { setCols(7) }
-            ))
+            MI("View Options", sub = (3..8).map { n -> MI("$n Columns", cols == n) { setCols(n) } } +
+                    MI("Custom\u2026", cols !in 3..8) { customCols() })
         )
         showGlassMenuMI(a.root, stage, rightPill, l)
     }
 
     private fun setCols(n: Int) {
-        cols = n
-        grid.numColumns = n
+        cols = n.coerceIn(1, 15)
+        Store.put("cols", cols.toString())
+        grid.numColumns = cols
         adapter.notifyDataSetChanged()
+    }
+
+    private fun customCols() {
+        val e = android.widget.EditText(a)
+        e.hint = "Jumlah kolom (1\u201315)"
+        e.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        e.setText(cols.toString())
+        android.app.AlertDialog.Builder(a).setTitle("Custom Columns").setView(e)
+            .setPositiveButton("OK") { _, _ ->
+                e.text.toString().toIntOrNull()?.let { setCols(it) }
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun moreMenu() {

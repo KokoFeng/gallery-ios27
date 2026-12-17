@@ -275,6 +275,36 @@ object Thumbs {
         override fun sizeOf(key: Long, value: Bitmap): Int = value.byteCount / 1024
     }
     private val pool = Executors.newFixedThreadPool(3)
+    private val poolBig = Executors.newFixedThreadPool(2)
+    val big = object : LruCache<Long, Bitmap>(24 * 1024) {
+        override fun sizeOf(key: Long, value: Bitmap): Int = value.byteCount / 1024
+    }
+
+    /** Thumbnail lebih besar (untuk kartu Years / tile besar). */
+    fun loadBig(c: Context, m: Media, iv: ImageView) {
+        iv.tag = m.id
+        val hit = big.get(m.id)
+        if (hit != null) {
+            iv.setImageBitmap(hit)
+            return
+        }
+        val small = cache.get(m.id)
+        if (small != null) iv.setImageBitmap(small) else iv.setImageDrawable(null)
+        poolBig.execute {
+            try {
+                val raw = c.contentResolver.loadThumbnail(m.uri, Size(720, 720), null)
+                val b = if (raw.config == Bitmap.Config.HARDWARE) (raw.copy(Bitmap.Config.ARGB_8888, false) ?: raw) else raw
+                big.put(m.id, b)
+                h.post {
+                    if (iv.tag == m.id) {
+                        iv.setImageBitmap(b)
+                        GlassHub.kick(150)
+                    }
+                }
+            } catch (e: Throwable) {
+            }
+        }
+    }
 
     fun load(c: Context, m: Media, iv: ImageView) {
         iv.tag = m.id

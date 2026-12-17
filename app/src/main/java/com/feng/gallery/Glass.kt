@@ -500,6 +500,15 @@ class LiquidTabs(
 
     fun progressNow(): Float = (x - tabW / 2f) / tabW
 
+    /** Pindah langsung ke tab i tanpa animasi / callback. */
+    fun jump(i: Int) {
+        sel = i
+        x = tabW * (i + 0.5f)
+        target = x
+        vel = 0f
+        render()
+    }
+
     fun select(i: Int) {
         sel = i
         target = tabW * (i + 0.5f)
