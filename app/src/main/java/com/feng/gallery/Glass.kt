@@ -73,6 +73,7 @@ class GlassView(c: Context) : View(c) {
     var lens = 1f
     var strong = 1f
     var blurMode = false
+    var blurDp = 3.5f
 
     private var bmp: Bitmap? = null
     private val cv = Canvas()
@@ -83,6 +84,7 @@ class GlassView(c: Context) : View(c) {
     private val pSheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pRim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pEdge = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pInner = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val path = Path()
     private var verts: FloatArray? = null
@@ -100,7 +102,9 @@ class GlassView(c: Context) : View(c) {
         pBlur.colorFilter = ColorMatrixColorFilter(cm2)
         pRim.style = Paint.Style.STROKE
         pEdge.style = Paint.Style.STROKE
-        pEdge.color = 0x2EFFFFFF
+        pEdge.color = 0x38FFFFFF
+        pInner.style = Paint.Style.STROKE
+        pInner.color = 0x40FFFFFF
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(v: View, o: Outline) {
                 o.setRoundRect(0, 0, v.width, v.height, rr())
@@ -134,7 +138,7 @@ class GlassView(c: Context) : View(c) {
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         pSheen.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(), intArrayOf(0x2CFFFFFF, 0x00FFFFFF, 0x0CFFFFFF),
+            0f, 0f, 0f, h.toFloat(), intArrayOf(0x40FFFFFF, 0x00FFFFFF, 0x14FFFFFF),
             floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
         )
         pRim.shader = LinearGradient(
@@ -157,7 +161,7 @@ class GlassView(c: Context) : View(c) {
         val m = margin()
         val fw = (w + 2 * m).toFloat()
         val fh = (h + 2 * m).toFloat()
-        val s = if (blurMode) 1f / 8f else min(1f, Math.sqrt(520_000.0 / (fw * fh)).toFloat())
+        val s = if (blurMode) 1f / 8f else min(0.45f, Math.sqrt(260_000.0 / (fw * fh)).toFloat())
         val bw = max(1, (fw * s).toInt())
         val bh = max(1, (fh * s).toInt())
         var b = bmp
@@ -189,6 +193,11 @@ class GlassView(c: Context) : View(c) {
         if (blurMode) {
             blur(b, 2)
             blur(b, 2)
+        } else {
+            // blur halus ala kaca bening: radius mengikuti dp, bukan piksel kasar
+            val r = max(1, Math.round(context.dpf(blurDp) * s))
+            blur(b, r)
+            blur(b, r)
         }
     }
 
@@ -262,7 +271,7 @@ class GlassView(c: Context) : View(c) {
         c.drawColor(tint)
         c.drawRect(rect, pSheen)
         if (!blurMode) {
-            pEdge.strokeWidth = context.dpf(6)
+            pEdge.strokeWidth = context.dpf(8)
             c.drawRoundRect(rect, r, r, pEdge)
         }
         c.restore()
@@ -272,6 +281,12 @@ class GlassView(c: Context) : View(c) {
         rect.inset(sw / 2f, sw / 2f)
         val rr2 = max(0f, r - sw / 2f)
         c.drawRoundRect(rect, rr2, rr2, pRim)
+        if (!blurMode) {
+            val gi = context.dpf(2.4f)
+            pInner.strokeWidth = context.dpf(0.8f)
+            rect.inset(gi, gi)
+            c.drawRoundRect(rect, max(0f, rr2 - gi), max(0f, rr2 - gi), pInner)
+        }
     }
 
     private fun blur(b: Bitmap, r: Int) {
@@ -457,7 +472,7 @@ class LiquidTabs(
         clipChildren = false
         clipToPadding = false
         if (dark) bar.tint = 0x2AFFFFFF
-        thumb.tint = if (dark || c.isDark) 0x40FFFFFF else 0x1F000000
+        thumb.tint = if (dark || c.isDark) 0x40FFFFFF else 0x38FFFFFF
         thumb.strong = 1.3f
         thumb.elevation = c.dpf(16)
         addView(bar, FrameLayout.LayoutParams(MP, MP))
