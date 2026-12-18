@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.text.InputType
@@ -743,4 +744,40 @@ fun showDeletePopup(a: MainActivity, stage: View, anchor: View, message: String,
     }
     dim.alpha = 0f
     dim.animate().alpha(1f).setDuration(220).start()
+}
+
+
+/** Sheet "Saved to Photos" ala iOS (X abu di kanan atas, gambar, judul, tombol biru "Go to Photos"). */
+fun showSavedSheet(a: MainActivity, bmp: Bitmap?, onGo: () -> Unit) {
+    val sh = openSheet(a, 0.52f)
+    val root = FrameLayout(a)
+    sh.content.addView(root, FrameLayout.LayoutParams(MP, MP))
+    val x = circleBtn(a, "xmark", a.cGroupBg, a.cFg, false)
+    root.addView(x, FrameLayout.LayoutParams(a.dp(44), a.dp(44), Gravity.TOP or Gravity.END).apply { setMargins(0, a.dp(16), a.dp(16), 0) })
+    x.setOnClickListener { sh.dismiss() }
+    val col = LinearLayout(a)
+    col.orientation = LinearLayout.VERTICAL
+    col.gravity = Gravity.CENTER_HORIZONTAL
+    if (bmp != null) {
+        val iv = ImageView(a)
+        iv.scaleType = ImageView.ScaleType.CENTER_CROP
+        iv.setImageBitmap(bmp)
+        iv.round(a.dpf(22))
+        val w = a.dp(112)
+        val h = (w * bmp.height.toFloat() / bmp.width).toInt().coerceIn(a.dp(100), a.dp(170))
+        col.addView(iv, LinearLayout.LayoutParams(w, h))
+        iv.scaleX = 0.6f
+        iv.scaleY = 0.6f
+        iv.alpha = 0f
+        iv.animate().scaleX(1f).scaleY(1f).alpha(1f).setStartDelay(160).setDuration(520).setInterpolator(Spring.gentle()).start()
+    }
+    col.addView(a.tv("Saved to Photos", 25f, a.cFg, true).apply { setPadding(0, a.dp(18), 0, a.dp(6)) })
+    col.addView(a.tv("Your edited photo was added to the Library.", 14f, a.cSub))
+    root.addView(col, FrameLayout.LayoutParams(MP, MP).apply { topMargin = a.dp(70); bottomMargin = a.dp(92) })
+    val go = a.tv("Go to Photos", 17f, Color.WHITE, true)
+    go.gravity = Gravity.CENTER
+    go.background = GradientDrawable().apply { setColor(BLUE); cornerRadius = a.dpf(26) }
+    go.springPress(0.97f)
+    go.setOnClickListener { sh.dismiss(); onGo() }
+    root.addView(go, FrameLayout.LayoutParams(MP, a.dp(52), Gravity.BOTTOM).apply { setMargins(a.dp(18), 0, a.dp(18), a.dp(18)) })
 }

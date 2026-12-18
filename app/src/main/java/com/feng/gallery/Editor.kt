@@ -513,8 +513,8 @@ class Editor(val a: MainActivity, val m: Media, val onSaved: () -> Unit) : Frame
         Thread {
             val u = Repo.saveBitmap(a, b)
             Thumbs.h.post {
-                a.toast(if (u != null) "Tersimpan sebagai foto baru" else "Gagal menyimpan")
                 a.closeEditor()
+                if (u != null) a.showSaved(b) else a.toast("Gagal menyimpan")
                 onSaved()
             }
         }.start()

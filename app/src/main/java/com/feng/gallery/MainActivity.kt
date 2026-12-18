@@ -133,7 +133,70 @@ class MainActivity : Activity() {
         root.addView(viewerLayer, FrameLayout.LayoutParams(MP, MP))
         onPage(0f)
 
-        if (hasPerm()) reload() else requestPermissions(permList(), 1)
+        if (hasPerm()) {
+            reload()
+            askFilesAccessOnce()
+        } else askMediaAccess(true)
+    }
+
+    /** Setup awal: alert izin ala iOS (ikon aplikasi + Don't Allow / Allow) sebelum dialog izin sistem. */
+    private fun askMediaAccess(first: Boolean) {
+        root.post {
+            if (first) {
+                showAlert(
+                    this, "\u201CPhotos\u201D Would Like to Access Your Photos",
+                    "Photos needs access to your photos and videos to show your Library, Collections, and Search.",
+                    listOf(
+                        AlertBtn("Don't Allow", act = { askMediaAccess(false) }),
+                        AlertBtn("Allow", bold = true) { requestPermissions(permList(), 1) }
+                    ), true
+                )
+            } else {
+                showAlert(
+                    this, "Access Needed",
+                    "Photos can't show your library without access. You can allow it in Settings.",
+                    listOf(
+                        AlertBtn("Not Now"),
+                        AlertBtn("Open Settings", bold = true) {
+                            startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                        }
+                    ), true
+                )
+            }
+        }
+    }
+
+    /** Setup tahap 2 (sekali saja): izin "Akses semua file" supaya hapus permanen tanpa dialog sistem. */
+    private fun askFilesAccessOnce() {
+        if (Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager() || Store.get("setup_files") == "1") return
+        Store.put("setup_files", "1")
+        root.postDelayed({
+            showAlert(
+                this, "Delete Without Prompts?",
+                "Allow access to all files so Photos can delete permanently without the system dialog. You can skip this.",
+                listOf(
+                    AlertBtn("Not Now"),
+                    AlertBtn("Allow", bold = true) {
+                        startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                    }
+                ), true
+            )
+        }, 1200)
+    }
+
+    fun showSaved(b: android.graphics.Bitmap) {
+        showSavedSheet(this, b) { goToLibraryEnd() }
+    }
+
+    fun goToLibraryEnd() {
+        closeViewer()
+        while (stack.isNotEmpty()) pop()
+        lib.changeViewMode(2)
+        barMode = 0
+        applyBar()
+        tabs.select(0)
+        segTabs.jump(2)
+        lib.scrollToEnd()
     }
 
     private fun relayout() {
@@ -160,7 +223,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(rc, p, r)
-        if (hasPerm()) reload() else toast("Izin media diperlukan")
+        if (hasPerm()) {
+            reload()
+            askFilesAccessOnce()
+        } else askMediaAccess(false)
     }
 
     fun reload() {

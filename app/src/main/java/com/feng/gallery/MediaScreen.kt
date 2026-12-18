@@ -298,6 +298,13 @@ class MediaScreen(
         GlassHub.kick(500)
     }
 
+    fun scrollToEnd() {
+        grid.post {
+            if (items.isNotEmpty()) grid.setSelection(items.lastIndex)
+            grid.post { grid.scrollListBy(10_000_000) }
+        }
+    }
+
     fun refresh() {
         val base = provider()
         val l = when (type) {
