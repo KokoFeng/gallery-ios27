@@ -3,6 +3,9 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// versionCode naik otomatis tiap build (menit sejak epoch) supaya selalu bisa di-update
+def vc = System.currentTimeMillis().intdiv(60000L).intValue()
+
 android {
     namespace 'com.feng.gallery'
     compileSdk 34
@@ -23,7 +26,7 @@ android {
         minSdk 29
         targetSdk 34
         // versionCode naik otomatis tiap build (menit sejak epoch) supaya selalu bisa di-update
-        versionCode (System.currentTimeMillis() / 60000L).intValue()
+        versionCode vc
         versionName '1.0'
     }
     buildTypes {
