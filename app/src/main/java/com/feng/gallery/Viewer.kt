@@ -301,9 +301,10 @@ class Viewer(
         }
         trashBtn.icons[0].setOnClickListener {
             val m = pager.current() ?: return@setOnClickListener
-            a.trash(listOf(m))
-            items.remove(m)
-            if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
+            a.confirmTrash(listOf(m), pager, trashBtn) {
+                items.remove(m)
+                if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
+            }
         }
         changed(start)
         if (slide) startSlideshow()
@@ -378,8 +379,10 @@ class Viewer(
         l.add(MI("Add to Shared Album", icon = "person.2") { a.pickAlbum(listOf(m)) { } })
         l.add(MI("-", sep = true))
         l.add(MI("Delete", icon = "trash", danger = true) {
-            a.trash(listOf(m)); items.remove(m)
-            if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
+            a.confirmTrash(listOf(m), pager, trashBtn) {
+                items.remove(m)
+                if (items.isEmpty()) a.closeViewer() else pager.show(pager.index.coerceAtMost(items.lastIndex))
+            }
         })
         l.add(MI("-", sep = true))
         l.add(MI("Mark as", sub = listOf(

@@ -138,6 +138,7 @@ class GlassView(c: Context) : View(c) {
         super.onDetachedFromWindow()
         GlassHub.remove(this)
         bmp = null
+        for (i in bufs.indices) bufs[i] = null
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -159,23 +160,29 @@ class GlassView(c: Context) : View(c) {
     private val bevelK = 0.30f
     private fun margin(): Int = if (blurMode) 0 else (bevel() * bevelK).toInt() + 3
 
+    // 3 buffer bergilir: UI thread tidak pernah menulis ke bitmap yang masih dibaca RenderThread
+    // (penyebab kedutan hitam / kaca hilang sesaat).
+    private val bufs = arrayOfNulls<Bitmap>(3)
+    private var bi = 0
+
     private fun capture() {
         val src = source ?: return
         val w = width
         val h = height
-        if (w <= 0 || h <= 0 || !src.isAttachedToWindow) return
+        if (w <= 0 || h <= 0 || !src.isAttachedToWindow || src.width <= 0) return
         val m = margin()
         val fw = (w + 2 * m).toFloat()
         val fh = (h + 2 * m).toFloat()
         val s = if (blurMode) 1f / 8f else min(0.45f, Math.sqrt(260_000.0 / (fw * fh)).toFloat())
         val bw = max(1, (fw * s).toInt())
         val bh = max(1, (fh * s).toInt())
-        var b = bmp
+        val next = (bi + 1) % 3
+        var b = bufs[next]
         if (b == null || b.width != bw || b.height != bh) {
             b = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-            bmp = b
-            cv.setBitmap(b)
+            bufs[next] = b
         }
+        cv.setBitmap(b)
         b.eraseColor(context.cBg)
         getLocationInWindow(loc)
         src.getLocationInWindow(sloc)
@@ -190,21 +197,25 @@ class GlassView(c: Context) : View(c) {
         cv.translate(w / 2f, h / 2f)
         cv.scale(k, k)
         cv.translate(-cx, -cy)
+        var ok = true
         try {
             val d = drawSource
             if (d != null) d(cv) else src.draw(cv)
         } catch (e: Throwable) {
+            ok = false
         }
         cv.restore()
+        if (!ok) return // pertahankan frame bagus sebelumnya, jangan tampilkan frame setengah jadi
         if (blurMode) {
             blur(b, 2)
             blur(b, 2)
         } else {
-            // blur halus ala kaca bening: radius mengikuti dp, bukan piksel kasar
             val r = max(1, Math.round(context.dpf(blurDp) * s))
             blur(b, r)
             blur(b, r)
         }
+        bi = next
+        bmp = b
     }
 
     /** Mesh refraksi: pita tepi (bevel) menekan isi dari luar sehingga tepi kaca terlihat "membelokkan" gambar. */

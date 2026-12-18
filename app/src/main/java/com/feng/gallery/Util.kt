@@ -41,6 +41,8 @@ val Context.isDark: Boolean
 val Context.cBg: Int get() = if (isDark) 0xFF000000.toInt() else 0xFFFFFFFF.toInt()
 val Context.cFg: Int get() = if (isDark) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
 val Context.cSub: Int get() = if (isDark) 0xFF9A9AA0.toInt() else 0xFF6E6E73.toInt()
+val Context.cGroupBg: Int get() = if (isDark) 0xFF1C1C1E.toInt() else 0xFFF2F2F7.toInt()
+val Context.cRow: Int get() = if (isDark) 0xFF2C2C2E.toInt() else 0xFFFFFFFF.toInt()
 val Context.cCard: Int get() = if (isDark) 0xFF1C1C1E.toInt() else 0xFFF2F2F7.toInt()
 
 fun Context.tv(t: String, sp: Float, col: Int = cFg, bold: Boolean = false): TextView {
@@ -173,6 +175,42 @@ object Store {
             o.put(name, JSONArray())
             put("sa", o.toString())
         }
+    }
+
+    fun renameAlbum(old: String, new: String) {
+        if (old == new || new.isBlank()) return
+        val o = albums()
+        val arr = o.optJSONArray(old) ?: return
+        o.remove(old)
+        o.put(new, arr)
+        put("sa", o.toString())
+        val e = get("exp_$old")
+        if (e.isNotEmpty()) put("exp_$new", e)
+    }
+
+    fun deleteAlbum(name: String) {
+        val o = albums()
+        o.remove(name)
+        put("sa", o.toString())
+    }
+
+    fun pruneExpiredAlbums() {
+        val now = System.currentTimeMillis()
+        for (n in albumNames()) {
+            val e = get("exp_$n").toLongOrNull() ?: continue
+            if (e in 1 until now) deleteAlbum(n)
+        }
+    }
+
+    fun retention(): Int = get("ret").toIntOrNull()?.coerceIn(1, 365) ?: 30
+    fun deletedAt(id: Long): Long = get("dt_$id").toLongOrNull() ?: 0L
+    fun daysLeft(id: Long): Int {
+        var t = deletedAt(id)
+        if (t == 0L) {
+            t = System.currentTimeMillis(); put("dt_$id", t.toString())
+        }
+        val left = retention() - ((System.currentTimeMillis() - t) / 86400000L).toInt()
+        return left.coerceAtLeast(0)
     }
 
     fun addToAlbum(name: String, ids: List<Long>) {

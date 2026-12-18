@@ -52,6 +52,7 @@ class Cell(c: Context) : FrameLayout(c) {
     private val dur = c.tv("", 11f, Color.WHITE, true)
     private val heart = IconView(c, "heart")
     private val ring = Check(c)
+    private val lab = c.tv("", 12f, Color.WHITE, true)
     private var lastId = -1L
     private var lastSel = false
 
@@ -63,11 +64,16 @@ class Cell(c: Context) : FrameLayout(c) {
         addView(dur, FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, c.dp(5), c.dp(3)) })
         heart.color = Color.WHITE; heart.filled = true
         addView(heart, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.BOTTOM or Gravity.START).apply { setMargins(c.dp(2), 0, 0, c.dp(1)) })
+        lab.setShadowLayer(5f, 0f, 1f, Color.BLACK)
+        lab.visibility = View.GONE
+        addView(lab, FrameLayout.LayoutParams(WC, WC, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { setMargins(0, 0, 0, c.dp(6)) })
         addView(ring, FrameLayout.LayoutParams(c.dp(26), c.dp(26), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, c.dp(4), c.dp(4)) })
     }
 
-    fun bind(m: Media, selecting: Boolean, selected: Boolean) {
+    fun bind(m: Media, selecting: Boolean, selected: Boolean, label: String? = null) {
         Thumbs.load(context, m, img)
+        lab.visibility = if (label != null) View.VISIBLE else View.GONE
+        if (label != null) lab.text = label
         dur.visibility = if (m.video) View.VISIBLE else View.GONE
         dur.text = fmtDur(m.dur)
         heart.visibility = if (Store.has("fav", m.id)) View.VISIBLE else View.GONE
@@ -122,7 +128,9 @@ class MediaScreen(
     private val back = GlassBtn(a, stage, 46, 46, listOf("back"))
     private val rightPill = GlassBtn(a, stage, 96, 46, listOf("filter", "more"))
     private val selBtn = GlassBtn(a, stage, 84, 46, emptyList(), "Select")
-    private val closeSel = GlassBtn(a, stage, 46, 46, listOf("xmark"))
+    private val closeSel = if (trashMode) GlassBtn(a, stage, 84, 46, emptyList(), "Cancel") else GlassBtn(a, stage, 46, 46, listOf("xmark"))
+    private val sortBtn = GlassBtn(a, stage, 52, 52, listOf("arrow.up.arrow.down"))
+    private var trashAsc = false
     private val selBar = FrameLayout(a)
     private val shareBtn = GlassBtn(a, stage, 56, 56, listOf(if (trashMode) "arrow.counterclockwise" else "share"))
     private val delBtn = GlassBtn(a, stage, 56, 56, listOf("trash"))
@@ -136,7 +144,7 @@ class MediaScreen(
         override fun getView(i: Int, cv: View?, p: ViewGroup?): View {
             val cell = (cv as? Cell) ?: Cell(a)
             val m = items[i]
-            cell.bind(m, selecting, sel.contains(m.id))
+            cell.bind(m, selecting, sel.contains(m.id), if (trashMode) Store.daysLeft(m.id).let { d -> if (d == 1) "1 day" else "$d days" } else null)
             return cell
         }
     }
@@ -206,7 +214,11 @@ class MediaScreen(
         addView(selBtn, selBtn.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
         addView(closeSel, closeSel.params(Gravity.TOP or Gravity.END, 0, 0, a.dp(16)))
         closeSel.visibility = View.GONE
-        closeSel.icons[0].setOnClickListener { enterSelect(false) }
+        closeSel.setOnClickListener { enterSelect(false) }
+        if (trashMode) {
+            addView(sortBtn, sortBtn.params(Gravity.BOTTOM or Gravity.START, a.dp(16), 0, 0, a.dp(24)))
+            sortBtn.icons[0].setOnClickListener { trashAsc = !trashAsc; refresh() }
+        }
         rightPill.icons[0].setOnClickListener { filterMenu() }
         rightPill.icons[1].setOnClickListener { moreMenu() }
         selBtn.setOnClickListener { enterSelect(!selecting) }
@@ -227,8 +239,9 @@ class MediaScreen(
             } else a.share(chosen())
         }
         delBtn.icons[0].setOnClickListener {
-            if (trashMode) a.deleteForever(chosen()) else a.trash(chosen())
-            enterSelect(false)
+            if (trashMode) {
+                a.deleteForever(chosen()); enterSelect(false)
+            } else a.confirmTrash(chosen(), stage, delBtn) { enterSelect(false) }
         }
         showBtn.setOnClickListener { showSelected() }
         selBar.visibility = View.GONE
@@ -237,13 +250,15 @@ class MediaScreen(
 
     fun applyInsets() {
         val t = a.insetT
-        grid.setPadding(0, if (isRoot) 0 else t + a.dp(124), 0, a.insetB + a.dp(110))
+        // ruang kosong di atas supaya foto paling atas tidak tertutup header/status bar dan mudah diketuk
+        grid.setPadding(0, if (isRoot) t + a.dp(104) else t + a.dp(124), 0, a.insetB + a.dp(110))
         timeline.applyInsets()
         (titleTv.layoutParams as FrameLayout.LayoutParams).topMargin = if (isRoot) t + a.dp(8) else t + a.dp(62)
         (subTv.layoutParams as FrameLayout.LayoutParams).topMargin = (if (isRoot) t + a.dp(8) else t + a.dp(62)) + a.dp(38)
         (rightPill.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         (selBtn.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         (closeSel.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
+        if (trashMode) (sortBtn.layoutParams as FrameLayout.LayoutParams).bottomMargin = a.insetB + a.dp(24)
         if (!isRoot) (back.layoutParams as FrameLayout.LayoutParams).topMargin = t + a.dp(8)
         (selBar.layoutParams as FrameLayout.LayoutParams).bottomMargin = a.insetB + a.dp(24)
         if (isRoot) scrim.layoutParams.height = t + a.dp(120)
@@ -267,7 +282,8 @@ class MediaScreen(
         if (!on) sel.clear()
         selBtn.visibility = if (on) View.GONE else View.VISIBLE
         closeSel.visibility = if (on) View.VISIBLE else View.GONE
-        (rightPill.layoutParams as FrameLayout.LayoutParams).rightMargin = a.dp(if (on) 70 else 108)
+        (rightPill.layoutParams as FrameLayout.LayoutParams).rightMargin = a.dp(if (on && !trashMode) 70 else 108)
+        if (trashMode) sortBtn.visibility = if (on) View.GONE else View.VISIBLE
         rightPill.requestLayout()
         selLabel.text = "Show Selected (${sel.size})"
         if (on) {
@@ -291,7 +307,8 @@ class MediaScreen(
             else -> base
         }
         // urutan iOS: paling lama di atas, paling baru di bawah
-        items = if (sortMode == 1) l.sortedBy { it.added } else l.sortedBy { it.date }
+        items = if (trashMode) (if (trashAsc) l.sortedBy { Store.deletedAt(it.id) } else l.sortedByDescending { Store.deletedAt(it.id) })
+        else if (sortMode == 1) l.sortedBy { it.added } else l.sortedBy { it.date }
         val ids = items.map { it.id }.toSet()
         sel.retainAll(ids)
         adapter.notifyDataSetChanged()
@@ -341,6 +358,10 @@ class MediaScreen(
     }
 
     private fun updateSub(first: Int, count: Int) {
+        if (trashMode) {
+            subTv.text = if (items.size == 1) "1 item" else "${items.size} items"
+            return
+        }
         if (items.isEmpty()) {
             subTv.text = ""
             return
@@ -376,6 +397,17 @@ class MediaScreen(
         adapter.notifyDataSetChanged()
     }
 
+    private fun customRetention() {
+        val e = android.widget.EditText(a)
+        e.hint = "Jumlah hari (1\u2013365)"
+        e.inputType = android.text.InputType.TYPE_CLASS_NUMBER
+        e.setText(Store.retention().toString())
+        android.app.AlertDialog.Builder(a).setTitle("Auto-Delete After").setView(e)
+            .setPositiveButton("OK") { _, _ ->
+                e.text.toString().toIntOrNull()?.let { Store.put("ret", it.coerceIn(1, 365).toString()); a.refreshAll() }
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun customCols() {
         val e = android.widget.EditText(a)
         e.hint = "Jumlah kolom (1\u201315)"
@@ -390,8 +422,18 @@ class MediaScreen(
     private fun moreMenu() {
         val l = ArrayList<MI>()
         if (trashMode) {
-            l.add(MI("Recover All", icon = "arrow.counterclockwise") { a.recover(items) })
-            l.add(MI("Delete All", icon = "trash") { a.deleteForever(items) })
+            if (selecting) {
+                l.add(MI("Delete", icon = "trash", danger = true) { a.deleteForever(chosen()); enterSelect(false) })
+                l.add(MI("Recover", icon = "arrow.counterclockwise") { a.recover(chosen()); enterSelect(false) })
+            } else {
+                l.add(MI("Select", icon = "checkmark.circle") { enterSelect(true) })
+                l.add(MI("Auto-Delete After", icon = "clock", sub = listOf(7, 14, 30, 60, 90).map { d ->
+                    MI("$d days", Store.retention() == d) { Store.put("ret", d.toString()); a.refreshAll() }
+                } + MI("Custom\u2026", Store.retention() !in listOf(7, 14, 30, 60, 90)) { customRetention() }))
+                l.add(MI("-", sep = true))
+                l.add(MI("Recover All", icon = "arrow.counterclockwise") { a.recover(items) })
+                l.add(MI("Delete All", icon = "trash", danger = true) { a.deleteForever(items) })
+            }
         } else if (selecting) {
             l.add(MI("Favorite", icon = "heart") { chosen().forEach { Store.toggle("fav", it.id) }; enterSelect(false); a.refreshAll() })
             l.add(MI("Pin", icon = "star.fill") { Store.add("pin", chosen().map { it.id }); enterSelect(false); a.refreshAll() })

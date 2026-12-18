@@ -60,7 +60,7 @@ class Timeline(val a: MainActivity, val onDay: (Long) -> Unit, val onYear: (Int)
 
     fun applyInsets() {
         val t = a.insetT
-        for (l in listOf(yearsList, monthsList)) l.setPadding(0, t + a.dp(8), 0, a.insetB + a.dp(110))
+        for (l in listOf(yearsList, monthsList)) l.setPadding(0, t + a.dp(28), 0, a.insetB + a.dp(110))
     }
 
     /** [items] harus urut naik berdasarkan tanggal. */

@@ -369,7 +369,8 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
         pl.padDp = 3f
         add.addView(pl, LinearLayout.LayoutParams(a.dp(24), a.dp(24)))
         add.addView(a.tv("New Shared Album", 17f, BLUE, true).apply { setPadding(a.dp(10), 0, 0, 0) })
-        add.setOnClickListener { newAlbumDialog(null) }
+        add.springPress(0.98f)
+        add.setOnClickListener { showNewSharedAlbum(a, emptyList()) { a.refreshAll() } }
         b.addView(add, LinearLayout.LayoutParams(MP, WC).apply { bottomMargin = a.dp(12) })
         val names = Store.albumNames()
         if (names.isEmpty()) {
@@ -389,10 +390,12 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
             col.addView(a.tv(n, 17f, a.cFg, true))
             col.addView(a.tv("${ids.size} items", 13f, a.cSub))
             row.addView(col, LinearLayout.LayoutParams(0, WC, 1f))
-            val ch = IconView(a, "chevron.right")
-            ch.color = a.cSub
-            ch.padDp = 8f
-            row.addView(ch, LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
+            val mo = IconView(a, "ellipsis")
+            mo.color = a.cSub
+            mo.padDp = 9f
+            mo.setOnClickListener { showManageAlbum(a, n) { a.refreshAll() } }
+            row.addView(mo, LinearLayout.LayoutParams(a.dp(44), a.dp(44)))
+            row.springPress(0.98f)
             row.setOnClickListener {
                 a.openCollection(n, { val s = Store.albumIds(n).toSet(); Repo.visible().filter { it.id in s } }, false)
             }

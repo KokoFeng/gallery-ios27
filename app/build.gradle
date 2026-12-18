@@ -7,16 +7,32 @@ android {
     namespace 'com.feng.gallery'
     compileSdk 34
 
+    // Satu kunci tanda tangan tetap (app/gallery.keystore) untuk SEMUA build
+    // (AndroidIDE maupun GitHub Actions) -> update APK bisa langsung menimpa aplikasi lama.
+    signingConfigs {
+        gallery {
+            storeFile file('gallery.keystore')
+            storePassword 'galleryios27'
+            keyAlias 'gallery'
+            keyPassword 'galleryios27'
+        }
+    }
+
     defaultConfig {
         applicationId 'com.feng.gallery'
         minSdk 29
         targetSdk 34
-        versionCode 1
+        // versionCode naik otomatis tiap build (menit sejak epoch) supaya selalu bisa di-update
+        versionCode (System.currentTimeMillis() / 60000L).intValue()
         versionName '1.0'
     }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.gallery
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.gallery
         }
     }
     compileOptions {

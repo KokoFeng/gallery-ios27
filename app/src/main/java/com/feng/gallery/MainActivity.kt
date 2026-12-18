@@ -44,6 +44,9 @@ class MainActivity : Activity() {
     private var viewer: Viewer? = null
     private var editor: Editor? = null
     private var player: VideoPlayer? = null
+    val sheetStack = ArrayList<() -> Unit>()
+    private var pendingPerm: List<Media>? = null
+    private var expiryAsked = false
     private var pending: (() -> Unit)? = null
     private var pendingDel: List<Media> = emptyList()
     private var pageP = 0f
@@ -163,11 +166,12 @@ class MainActivity : Activity() {
     fun reload() {
         Thread {
             Repo.load(this)
-            Thumbs.h.post { refreshAll() }
+            Thumbs.h.post { refreshAll(); checkExpired() }
         }.start()
     }
 
     fun refreshAll() {
+        Store.pruneExpiredAlbums()
         lib.refresh()
         col.refresh()
         for (v in stack) {
@@ -330,6 +334,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val top = if (stack.isNotEmpty()) stack.last() else null
         when {
+            sheetStack.isNotEmpty() -> sheetStack.last().invoke()
             player != null -> closePlayer()
             editor != null -> closeEditor()
             viewer != null -> viewer!!.onBack()
@@ -427,19 +432,27 @@ class MainActivity : Activity() {
     // ---- aksi ----
     fun share(l: List<Media>) {
         if (l.isEmpty()) return
-        Store.pushRecent("rs", l.map { it.id })
-        val i = if (l.size == 1) Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, l[0].uri)
-        else Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList<Uri>(l.map { it.uri }))
-        i.type = "*/*"
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        startActivity(Intent.createChooser(i, null))
+        showShareSheet(this, l)
     }
 
     fun trash(l: List<Media>) {
         if (l.isEmpty()) return
+        val now = System.currentTimeMillis().toString()
+        for (m in l) Store.put("dt_${m.id}", now)
         Store.add("del", l.map { it.id })
         toast("Dipindah ke Recently Deleted")
         refreshAll()
+    }
+
+    /** Popup konfirmasi hapus (liquid glass clear) di dekat tombol trash. */
+    fun confirmTrash(l: List<Media>, stage: View, anchor: View, after: () -> Unit) {
+        if (l.isEmpty()) return
+        val d = Store.retention()
+        val one = l.size == 1
+        val msg = if (one) "This photo will be moved to Recently Deleted for $d days." else "These photos will be moved to Recently Deleted for $d days."
+        showDeletePopup(this, stage, anchor, msg, if (one) "Delete Photo" else "Delete ${l.size} Photos") {
+            trash(l); after()
+        }
     }
 
     fun recover(l: List<Media>) {
@@ -447,8 +460,49 @@ class MainActivity : Activity() {
         refreshAll()
     }
 
+    /** Hapus permanen: action sheet konfirmasi, lalu hapus. */
     fun deleteForever(l: List<Media>) {
         if (l.isEmpty()) return
+        val msg = if (l.size == 1) "This photo will be permanently deleted from this device. This action cannot be undone."
+        else "These ${l.size} photos will be permanently deleted from this device. This action cannot be undone."
+        showActionSheet(this, msg, if (l.size == 1) "Delete Photo" else "Delete ${l.size} Photos") { performDelete(l) }
+    }
+
+    fun performDelete(l: List<Media>) {
+        if (l.isEmpty()) return
+        val ids = l.map { it.id }
+        if (Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+            pendingPerm = l
+            showAlert(
+                this, "Allow Access to All Files",
+                "Izinkan akses semua file agar foto bisa dihapus permanen tanpa dialog sistem. Tanpa izin ini Android akan menampilkan dialog konfirmasi.",
+                listOf(
+                    AlertBtn("Use System Dialog") { pendingPerm = null; systemDelete(l) },
+                    AlertBtn("Allow", bold = true) {
+                        try {
+                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                        } catch (e: Exception) {
+                            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                        }
+                    }
+                ), true
+            )
+            return
+        }
+        Thread {
+            for (m in l) try {
+                contentResolver.delete(m.uri, null, null)
+            } catch (e: Exception) {
+            }
+            Thumbs.h.post {
+                Store.remove("del", ids)
+                toast("Dihapus permanen")
+                reload()
+            }
+        }.start()
+    }
+
+    private fun systemDelete(l: List<Media>) {
         if (Build.VERSION.SDK_INT >= 30) {
             pendingDel = l
             val pi = MediaStore.createDeleteRequest(contentResolver, l.map { it.uri })
@@ -461,6 +515,34 @@ class MainActivity : Activity() {
             Store.remove("del", l.map { it.id })
             reload()
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val p = pendingPerm
+        if (p != null && Build.VERSION.SDK_INT >= 30 && android.os.Environment.isExternalStorageManager()) {
+            pendingPerm = null
+            performDelete(p)
+        }
+    }
+
+    /** Foto yang melewati masa simpan Recently Deleted (default 30 hari, bisa diubah). */
+    fun expired(): List<Media> {
+        val ret = Store.retention() * 86400000L
+        val now = System.currentTimeMillis()
+        return Repo.all.filter { Store.has("del", it.id) && Store.deletedAt(it.id) in 1 until (now - ret) }
+    }
+
+    private fun checkExpired() {
+        if (expiryAsked) return
+        val ex = expired()
+        if (ex.isEmpty()) return
+        expiryAsked = true
+        showAlert(
+            this, "Recently Deleted",
+            "${ex.size} foto sudah lebih dari ${Store.retention()} hari di Recently Deleted. Hapus permanen sekarang?",
+            listOf(AlertBtn("Later"), AlertBtn("Delete", bold = true, danger = true) { performDelete(ex) })
+        )
     }
 
     fun authThen(run: () -> Unit) {
@@ -489,20 +571,7 @@ class MainActivity : Activity() {
     }
 
     fun pickAlbum(l: List<Media>, done: () -> Unit) {
-        val names = Store.albumNames()
-        val items = (names + "New Shared Album\u2026").toTypedArray()
-        AlertDialog.Builder(this).setTitle("Add to Shared Album").setItems(items) { _, i ->
-            if (i < names.size) {
-                Store.addToAlbum(names[i], l.map { it.id })
-                toast("Ditambahkan ke ${names[i]}")
-                done(); refreshAll()
-            } else {
-                col.newAlbumDialog { n ->
-                    Store.addToAlbum(n, l.map { it.id })
-                    done(); refreshAll()
-                }
-            }
-        }.show()
+        showAlbumPicker(this, l, done)
     }
 
     private fun search() {
