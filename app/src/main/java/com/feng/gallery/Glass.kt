@@ -87,6 +87,8 @@ class GlassView(c: Context) : View(c) {
     var strong = 1f
     var blurMode = false
     var blurDp = 2.2f
+    /** Warna dasar di belakang kaca; null = ikut tema. Layar yang selalu hitam (Viewer) mengisi hitam. */
+    var baseColor: Int? = null
 
     private var bmp: Bitmap? = null
     private val cv = Canvas()
@@ -215,7 +217,7 @@ class GlassView(c: Context) : View(c) {
             bufs[next] = b
         }
         cv.setBitmap(b)
-        b.eraseColor(context.cBg)
+        b.eraseColor(baseColor ?: context.cBg)
         getLocationInWindow(loc)
         src.getLocationInWindow(sloc)
         val sx = if (scaleX == 0f) 1f else scaleX
@@ -544,7 +546,7 @@ class GlassBtn(
     init {
         clipChildren = false
         bg.source = src
-        if (dark) bg.tint = 0x2AFFFFFF
+        if (dark) { bg.tint = 0x2AFFFFFF; bg.baseColor = Color.BLACK }
         addView(bg, FrameLayout.LayoutParams(MP, MP))
         val row = LinearLayout(c)
         row.gravity = Gravity.CENTER
@@ -611,7 +613,7 @@ class LiquidTabs(
     init {
         clipChildren = false
         clipToPadding = false
-        if (dark) bar.tint = 0x2AFFFFFF
+        if (dark) { bar.tint = 0x2AFFFFFF; bar.baseColor = Color.BLACK; thumb.baseColor = Color.BLACK }
         thumb.tint = if (dark || c.isDark) 0x40FFFFFF else 0x38FFFFFF
         thumb.strong = 1.0f
         thumb.elevation = c.dpf(16)

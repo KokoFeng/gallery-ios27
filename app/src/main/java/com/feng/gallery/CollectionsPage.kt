@@ -404,18 +404,14 @@ class CollectionsPage(val a: MainActivity) : FrameLayout(a) {
     }
 
     fun newAlbumDialog(then: ((String) -> Unit)?) {
-        val e = EditText(a)
-        e.hint = "Nama album"
-        e.inputType = InputType.TYPE_CLASS_TEXT
-        AlertDialog.Builder(a).setTitle("New Shared Album").setView(e)
-            .setPositiveButton("Create") { _, _ ->
-                val n = e.text.toString().trim()
-                if (n.isNotEmpty()) {
-                    Store.newAlbum(n)
-                    refresh()
-                    then?.invoke(n)
-                }
-            }.setNegativeButton("Cancel", null).show()
+        showInputAlert(a, "New Shared Album", "Enter a name for this album.", "Album Name", "", false, "Create") { v ->
+            val n = v.trim()
+            if (n.isNotEmpty()) {
+                Store.newAlbum(n)
+                refresh()
+                then?.invoke(n)
+            }
+        }
     }
 
     private val reacts = listOf("", "\u2764\uFE0F", "\uD83D\uDE2E", "\uD83D\uDE02", "\uD83D\uDC4D")

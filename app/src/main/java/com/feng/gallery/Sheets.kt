@@ -781,3 +781,88 @@ fun showSavedSheet(a: MainActivity, bmp: Bitmap?, onGo: () -> Unit) {
     go.setOnClickListener { sh.dismiss(); onGo() }
     root.addView(go, FrameLayout.LayoutParams(MP, a.dp(52), Gravity.BOTTOM).apply { setMargins(a.dp(18), 0, a.dp(18), a.dp(18)) })
 }
+
+// ---------------------------------------------------------------- Alert dengan kolom input (ala iOS)
+fun showInputAlert(
+    a: MainActivity, title: String, message: String, hint: String, initial: String,
+    number: Boolean, okLabel: String, onOk: (String) -> Unit
+) {
+    val layer = FrameLayout(a)
+    layer.isClickable = true
+    val dim = View(a)
+    dim.setBackgroundColor(0x4D000000)
+    layer.addView(dim, FrameLayout.LayoutParams(MP, MP))
+    val card = GlassFrame(a)
+    card.glass.radius = a.dpf(34)
+    card.glass.tint = if (a.isDark) 0xEB1C1C1E.toInt() else 0xEBF6F6F8.toInt()
+    val col = LinearLayout(a)
+    col.orientation = LinearLayout.VERTICAL
+    col.setPadding(a.dp(20), a.dp(22), a.dp(20), a.dp(16))
+    col.elevation = a.dpf(12)
+    val t = a.tv(title, 17f, a.cFg, true)
+    t.gravity = Gravity.CENTER
+    col.addView(t, LinearLayout.LayoutParams(MP, WC))
+    val m = a.tv(message, 14f, a.cSub)
+    m.gravity = Gravity.CENTER
+    m.setPadding(0, a.dp(6), 0, a.dp(14))
+    col.addView(m, LinearLayout.LayoutParams(MP, WC))
+    val et = EditText(a)
+    et.hint = hint
+    et.setHintTextColor(a.cSub)
+    et.setTextColor(a.cFg)
+    et.textSize = 17f
+    et.setSingleLine()
+    et.inputType = if (number) InputType.TYPE_CLASS_NUMBER else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    et.setText(initial)
+    et.setSelection(et.text.length)
+    et.gravity = Gravity.CENTER_VERTICAL
+    et.setPadding(a.dp(16), 0, a.dp(16), 0)
+    et.background = GradientDrawable().apply {
+        setColor(if (a.isDark) 0x33FFFFFF else 0x14000000)
+        cornerRadius = a.dpf(22)
+    }
+    try {
+        et.textCursorDrawable = GradientDrawable().apply { setColor(BLUE); setSize(a.dp(2), a.dp(22)) }
+    } catch (e: Throwable) {
+    }
+    col.addView(et, LinearLayout.LayoutParams(MP, a.dp(46)).apply { bottomMargin = a.dp(16) })
+
+    var closed = false
+    val holder = arrayOfNulls<() -> Unit>(1)
+    val imm = a.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+    val dismiss: () -> Unit = {
+        if (!closed) {
+            closed = true
+            a.sheetStack.remove(holder[0])
+            imm.hideSoftInputFromWindow(et.windowToken, 0)
+            card.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f).setDuration(180).start()
+            layer.animate().alpha(0f).setDuration(200).withEndAction { a.root.removeView(layer) }.start()
+        }
+    }
+    holder[0] = dismiss
+    a.sheetStack.add(dismiss)
+
+    val br = LinearLayout(a)
+    fun btn(label: String, bold: Boolean, act: () -> Unit): TextView {
+        val b = a.tv(label, 16f, if (bold) BLUE else a.cFg, bold)
+        b.gravity = Gravity.CENTER
+        b.background = GradientDrawable().apply { setColor(if (a.isDark) 0x33FFFFFF else 0x14000000); cornerRadius = a.dpf(24) }
+        b.springPress(0.95f)
+        b.setOnClickListener { act() }
+        return b
+    }
+    br.addView(btn("Cancel", false) { dismiss() }, LinearLayout.LayoutParams(0, a.dp(48), 1f))
+    br.addView(btn(okLabel, true) { val v = et.text.toString(); dismiss(); onOk(v) }, LinearLayout.LayoutParams(0, a.dp(48), 1f).apply { leftMargin = a.dp(8) })
+    col.addView(br, LinearLayout.LayoutParams(MP, WC))
+    card.addView(col, FrameLayout.LayoutParams(MP, WC))
+    layer.addView(card, FrameLayout.LayoutParams((a.resources.displayMetrics.widthPixels * 0.78f).toInt(), WC, Gravity.CENTER))
+    a.root.addView(layer, FrameLayout.LayoutParams(MP, MP))
+    dim.alpha = 0f
+    dim.animate().alpha(1f).setDuration(200).start()
+    card.alpha = 0f
+    card.scaleX = 0.88f; card.scaleY = 0.88f
+    card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(Spring.stiff()).start()
+    GlassHub.kick(400)
+    et.requestFocus()
+    et.postDelayed({ imm.showSoftInput(et, 0) }, 250)
+}

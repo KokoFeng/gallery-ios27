@@ -405,25 +405,15 @@ class MediaScreen(
     }
 
     private fun customRetention() {
-        val e = android.widget.EditText(a)
-        e.hint = "Jumlah hari (1\u2013365)"
-        e.inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        e.setText(Store.retention().toString())
-        android.app.AlertDialog.Builder(a).setTitle("Auto-Delete After").setView(e)
-            .setPositiveButton("OK") { _, _ ->
-                e.text.toString().toIntOrNull()?.let { Store.put("ret", it.coerceIn(1, 365).toString()); a.refreshAll() }
-            }.setNegativeButton("Cancel", null).show()
+        showInputAlert(a, "Auto-Delete After", "Enter a number of days from 1 to 365.", "Days", Store.retention().toString(), true, "OK") { v ->
+            v.toIntOrNull()?.let { Store.put("ret", it.coerceIn(1, 365).toString()); a.refreshAll() }
+        }
     }
 
     private fun customCols() {
-        val e = android.widget.EditText(a)
-        e.hint = "Jumlah kolom (1\u201315)"
-        e.inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        e.setText(cols.toString())
-        android.app.AlertDialog.Builder(a).setTitle("Custom Columns").setView(e)
-            .setPositiveButton("OK") { _, _ ->
-                e.text.toString().toIntOrNull()?.let { setCols(it) }
-            }.setNegativeButton("Cancel", null).show()
+        showInputAlert(a, "Custom Columns", "Choose how many photos to show per row, from 1 to 15.", "Columns", cols.toString(), true, "OK") { v ->
+            v.toIntOrNull()?.let { setCols(it) }
+        }
     }
 
     private fun moreMenu() {
