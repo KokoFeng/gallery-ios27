@@ -35,6 +35,16 @@ import kotlin.math.roundToInt
 /** Loop render ringan: hanya jalan selama ada gerakan, supaya kaca ikut "hidup" saat scroll / drag. */
 val Context.glassFg: Int get() = if (isDark) 0xFFF2F2F7.toInt() else 0xFF1C1C1E.toInt()
 
+/** Saklar efek Liquid Glass (bisa diubah di Settings). */
+object GlassFx {
+    @JvmField var refraction = true
+    @JvmField var lighting = true
+    fun load() {
+        refraction = Store.get("fx_refr") != "0"
+        lighting = Store.get("fx_light") != "0"
+    }
+}
+
 object GlassHub {
     private val views = ArrayList<GlassView>()
     private var until = 0L
@@ -96,7 +106,28 @@ class GlassView(c: Context) : View(c) {
     private var px = IntArray(0)
     private var tmp = IntArray(0)
 
+    // Dynamic Lighting: highlight & pantulan menyesuaikan tampilan latar di belakang kaca
+    private var dLum = 0.5f
+    private var dHx = -0.3f
+    private var dHy = -0.6f
+    private var dR = 128f
+    private var dG = 128f
+    private var dB = 128f
+    private val pSpec = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pSpecRim = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pShade = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val specM = android.graphics.Matrix()
+    private val specShader = android.graphics.RadialGradient(
+        0f, 0f, 100f, intArrayOf(0xFFFFFFFF.toInt(), 0x66FFFFFF, 0x00FFFFFF),
+        floatArrayOf(0f, 0.35f, 1f), Shader.TileMode.CLAMP
+    )
+    private var refrOn = true
+
     init {
+        pSpec.shader = specShader
+        pSpecRim.shader = specShader
+        pSpecRim.style = Paint.Style.STROKE
+        pShade.style = Paint.Style.STROKE
         val cm = ColorMatrix()
         cm.setSaturation(1.03f)
         pBmp.colorFilter = ColorMatrixColorFilter(cm)
@@ -157,7 +188,8 @@ class GlassView(c: Context) : View(c) {
     }
 
     private fun bevel(): Float = min(width, height) * 0.28f
-    private val bevelK = 0.30f
+    // Refraction: makin besar, makin kuat tepi kaca membelokkan isi di belakangnya
+    private var bevelK = 0.42f
     private fun margin(): Int = if (blurMode) 0 else (bevel() * bevelK).toInt() + 3
 
     // 3 buffer bergilir: UI thread tidak pernah menulis ke bitmap yang masih dibaca RenderThread
@@ -214,8 +246,54 @@ class GlassView(c: Context) : View(c) {
             blur(b, r)
             blur(b, r)
         }
+        if (!blurMode && GlassFx.lighting) analyze(b)
         bi = next
         bmp = b
+    }
+
+    /** Baca terang-gelap, warna, dan arah sumber terang dari latar (sampel jarang, sangat ringan). */
+    private fun analyze(b: Bitmap) {
+        val gw = 10
+        val gh = 8
+        var sum = 0f
+        var wx = 0f
+        var wy = 0f
+        var ws = 0f
+        var r = 0f
+        var g = 0f
+        var bl = 0f
+        for (j in 0 until gh) for (i in 0 until gw) {
+            val x = (((i + 0.5f) / gw) * b.width).toInt().coerceIn(0, b.width - 1)
+            val y = (((j + 0.5f) / gh) * b.height).toInt().coerceIn(0, b.height - 1)
+            val p = b.getPixel(x, y)
+            val pr = (p shr 16) and 255
+            val pg = (p shr 8) and 255
+            val pb = p and 255
+            val l = (0.2126f * pr + 0.7152f * pg + 0.0722f * pb) / 255f
+            sum += l; r += pr; g += pg; bl += pb
+            val wgt = l * l
+            wx += ((i + 0.5f) / gw * 2f - 1f) * wgt
+            wy += ((j + 0.5f) / gh * 2f - 1f) * wgt
+            ws += wgt
+        }
+        val n = (gw * gh).toFloat()
+        var tx = -0.3f
+        var ty = -0.6f
+        if (ws > 0.0001f) {
+            tx = wx / ws
+            ty = wy / ws * 0.7f - 0.3f
+        }
+        val len = Math.sqrt((tx * tx + ty * ty).toDouble()).toFloat()
+        if (len > 1f) {
+            tx /= len; ty /= len
+        }
+        val a = 0.22f
+        dLum += (sum / n - dLum) * a
+        dHx += (tx - dHx) * a
+        dHy += (ty - dHy) * a
+        dR += (r / n - dR) * a
+        dG += (g / n - dG) * a
+        dB += (bl / n - dB) * a
     }
 
     /** Mesh refraksi: pita tepi (bevel) menekan isi dari luar sehingga tepi kaca terlihat "membelokkan" gambar. */
@@ -279,7 +357,15 @@ class GlassView(c: Context) : View(c) {
         rect.set(0f, 0f, w, h)
         path.reset()
         path.addRoundRect(rect, r, r, Path.Direction.CW)
+        if (refrOn != GlassFx.refraction) {
+            refrOn = GlassFx.refraction
+            bevelK = if (refrOn) 0.42f else 0.10f
+            verts = null
+        }
         capture()
+        val lit = !blurMode && GlassFx.lighting
+        val bright = if (lit) ((dLum - 0.55f) / 0.45f).coerceIn(0f, 1f) else 0f
+        val dark = if (lit) ((0.40f - dLum) / 0.40f).coerceIn(0f, 1f) else 0f
         c.save()
         c.clipPath(path)
         val b = bmp
@@ -290,18 +376,51 @@ class GlassView(c: Context) : View(c) {
             }
         }
         c.drawColor(tint)
+        if (lit) {
+            // kaca ikut menggelap di atas latar terang, dan sedikit menerang di atas latar gelap
+            if (bright > 0f) c.drawColor((bright * 0x16).toInt() shl 24)
+            if (dark > 0f) c.drawColor(((dark * 0x12).toInt() shl 24) or 0x00FFFFFF)
+        }
         c.drawRect(rect, pSheen)
+        if (lit) {
+            // highlight spekular bergeser ke sisi latar yang paling terang
+            val k = Math.sqrt((dHx * dHx + dHy * dHy).toDouble()).toFloat().coerceAtLeast(0.001f)
+            val kk = if (k > 1f) 1f / k else 1f
+            val cx = w / 2f + dHx * kk * w * 0.5f
+            val cy = h / 2f + dHy * kk * h * 0.5f
+            val rad = max(w, h) * 0.62f
+            specM.setScale(rad / 100f, rad / 100f)
+            specM.postTranslate(cx, cy)
+            specShader.setLocalMatrix(specM)
+            pSpec.alpha = (255 * (0.10f + 0.16f * (1.1f - dLum)).coerceIn(0f, 0.30f)).toInt()
+            c.drawRect(rect, pSpec)
+        }
         if (!blurMode) {
             pEdge.strokeWidth = context.dpf(5)
+            // pantulan: tepi kaca memantulkan warna latar sekitarnya
+            pEdge.color = if (lit) Color.argb(
+                0x22, (dR * 0.6f + 255f * 0.4f).toInt(), (dG * 0.6f + 255f * 0.4f).toInt(), (dB * 0.6f + 255f * 0.4f).toInt()
+            ) else 0x0CFFFFFF
             c.drawRoundRect(rect, r, r, pEdge)
         }
         c.restore()
         val sw = context.dpf(0.9f)
         pRim.strokeWidth = sw
-        pRim.alpha = (255 * strong).toInt().coerceIn(0, 255)
+        val rimK = if (lit) (1.1f - 0.5f * dLum).coerceIn(0.55f, 1f) else 1f
+        pRim.alpha = (255 * strong * rimK).toInt().coerceIn(0, 255)
         rect.inset(sw / 2f, sw / 2f)
         val rr2 = max(0f, r - sw / 2f)
+        if (lit && bright > 0f) {
+            pShade.strokeWidth = sw * 1.4f
+            pShade.color = (bright * 0x2C).toInt() shl 24
+            c.drawRoundRect(rect, rr2, rr2, pShade)
+        }
         c.drawRoundRect(rect, rr2, rr2, pRim)
+        if (lit) {
+            pSpecRim.strokeWidth = context.dpf(1.6f)
+            pSpecRim.alpha = (255 * (0.35f + 0.5f * (1.05f - dLum)).coerceIn(0f, 0.9f) * strong).toInt().coerceIn(0, 255)
+            c.drawRoundRect(rect, rr2, rr2, pSpecRim)
+        }
         if (!blurMode) {
             val gi = context.dpf(2.0f)
             pInner.strokeWidth = context.dpf(0.6f)

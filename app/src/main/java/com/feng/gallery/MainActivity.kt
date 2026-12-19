@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         Store.init(this)
+        GlassFx.load()
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
@@ -135,8 +136,25 @@ class MainActivity : Activity() {
 
         if (hasPerm()) {
             reload()
-            askFilesAccessOnce()
+            runSetup()
         } else askMediaAccess(true)
+    }
+
+    /** Urutan setup: izin file (sekali) -> popup Buy Me a Coffee (sekali). */
+    private fun runSetup() {
+        askFilesAccessOnce { askCoffeeOnce() }
+    }
+
+    /** Popup dukungan tampil paling atas, hanya sekali saat setup. Bisa dibuka lagi dari Settings. */
+    private fun askCoffeeOnce() {
+        if (Store.get("setup_coffee") == "1") return
+        Store.put("setup_coffee", "1")
+        root.postDelayed({ showCoffeePopup(this) }, 500)
+    }
+
+    fun openSettings() {
+        if (stack.any { it is ListScreen && it.title == "Settings" }) return
+        showSettings(this)
     }
 
     /** Setup awal: alert izin ala iOS (ikon aplikasi + Don't Allow / Allow) sebelum dialog izin sistem. */
@@ -167,17 +185,21 @@ class MainActivity : Activity() {
     }
 
     /** Setup tahap 2 (sekali saja): izin "Akses semua file" supaya hapus permanen tanpa dialog sistem. */
-    private fun askFilesAccessOnce() {
-        if (Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager() || Store.get("setup_files") == "1") return
+    private fun askFilesAccessOnce(next: () -> Unit) {
+        if (Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager() || Store.get("setup_files") == "1") {
+            next()
+            return
+        }
         Store.put("setup_files", "1")
         root.postDelayed({
             showAlert(
                 this, "Delete Without Prompts?",
                 "Allow access to all files so Photos can delete permanently without the system dialog. You can skip this.",
                 listOf(
-                    AlertBtn("Not Now"),
+                    AlertBtn("Not Now") { next() },
                     AlertBtn("Allow", bold = true) {
                         startActivity(Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                        next()
                     }
                 ), true
             )
@@ -225,7 +247,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(rc, p, r)
         if (hasPerm()) {
             reload()
-            askFilesAccessOnce()
+            runSetup()
         } else askMediaAccess(false)
     }
 

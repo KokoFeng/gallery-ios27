@@ -458,6 +458,10 @@ class MediaScreen(
         } else {
             l.add(MI("Start Slideshow", icon = "play.rectangle") { if (items.isNotEmpty()) a.openViewer(items, 0, true) })
             l.add(MI("Select", icon = "checkmark.circle") { enterSelect(true) })
+            if (isRoot) {
+                l.add(MI("-", sep = true))
+                l.add(MI("Settings", icon = "gearshape") { a.openSettings() })
+            }
         }
         showGlassMenuMI(a.root, stage, rightPill, l)
     }

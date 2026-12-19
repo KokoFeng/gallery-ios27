@@ -27,7 +27,7 @@ android {
         targetSdk 34
         // versionCode naik otomatis tiap build (menit sejak epoch) supaya selalu bisa di-update
         versionCode vc
-        versionName '1.0'
+        versionName '1.1'
     }
     buildTypes {
         debug {
