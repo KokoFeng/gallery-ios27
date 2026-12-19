@@ -106,17 +106,7 @@ fun showCoffeePopup(a: MainActivity) {
     a.sheetStack.add(dismiss)
 
     val br = LinearLayout(a)
-    fun btn(label: String, bold: Boolean, act: () -> Unit): TextView {
-        val t = a.tv(label, 16f, if (bold) BLUE else a.cFg, bold)
-        t.gravity = Gravity.CENTER
-        t.background = GradientDrawable().apply {
-            setColor(if (a.isDark) 0x33FFFFFF else 0x14000000)
-            cornerRadius = a.dpf(24)
-        }
-        t.springPress(0.95f)
-        t.setOnClickListener { act() }
-        return t
-    }
+    fun btn(label: String, bold: Boolean, act: () -> Unit): View = glassButton(a, label, bold, false, act)
     br.addView(btn("Not Now", false) { dismiss() }, LinearLayout.LayoutParams(0, a.dp(48), 1f))
     br.addView(btn("Support", true) { openUrl(a, AppInfo.DONATE); dismiss() }, LinearLayout.LayoutParams(0, a.dp(48), 1f).apply { leftMargin = a.dp(8) })
     col.addView(br, LinearLayout.LayoutParams(MP, WC))

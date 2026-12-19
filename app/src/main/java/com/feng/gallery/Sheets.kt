@@ -608,11 +608,7 @@ fun showAlert(a: MainActivity, title: String, message: String, btns: List<AlertB
     val br = LinearLayout(a)
     br.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
     for ((i, b) in btns.withIndex()) {
-        val t = a.tv(b.label, 16f, if (b.danger) 0xFFFF3B30.toInt() else if (b.bold) BLUE else a.cFg, b.bold)
-        t.gravity = Gravity.CENTER
-        t.background = GradientDrawable().apply { setColor(if (a.isDark) 0x33FFFFFF else 0x14000000); cornerRadius = a.dpf(24) }
-        t.springPress(0.95f)
-        t.setOnClickListener { dismiss(); b.act() }
+        val t = glassButton(a, b.label, b.bold, b.danger) { dismiss(); b.act() }
         val lp = if (horizontal) LinearLayout.LayoutParams(0, a.dp(48), 1f) else LinearLayout.LayoutParams(MP, a.dp(48))
         if (i > 0) {
             if (horizontal) lp.leftMargin = a.dp(8) else lp.topMargin = a.dp(8)
@@ -707,10 +703,7 @@ fun showDeletePopup(a: MainActivity, stage: View, anchor: View, message: String,
     col.setPadding(a.dp(22), a.dp(22), a.dp(22), a.dp(18))
     col.elevation = a.dpf(12)
     col.addView(a.tv(message, 16f, a.cFg))
-    val btn = a.tv(label, 17f, 0xFFFF3B30.toInt(), true)
-    btn.gravity = Gravity.CENTER
-    btn.background = GradientDrawable().apply { setColor(if (a.isDark) 0x33FFFFFF else 0x1F000000); cornerRadius = a.dpf(26) }
-    btn.springPress(0.96f)
+    val btn = glassButton(a, label, false, true)
     col.addView(btn, LinearLayout.LayoutParams(MP, a.dp(52)).apply { topMargin = a.dp(18) })
     card.addView(col, FrameLayout.LayoutParams(MP, WC))
     val loc = IntArray(2)
@@ -774,10 +767,7 @@ fun showSavedSheet(a: MainActivity, bmp: Bitmap?, onGo: () -> Unit) {
     col.addView(a.tv("Saved to Photos", 25f, a.cFg, true).apply { setPadding(0, a.dp(18), 0, a.dp(6)) })
     col.addView(a.tv("Your edited photo was added to the Library.", 14f, a.cSub))
     root.addView(col, FrameLayout.LayoutParams(MP, MP).apply { topMargin = a.dp(70); bottomMargin = a.dp(92) })
-    val go = a.tv("Go to Photos", 17f, Color.WHITE, true)
-    go.gravity = Gravity.CENTER
-    go.background = GradientDrawable().apply { setColor(BLUE); cornerRadius = a.dpf(26) }
-    go.springPress(0.97f)
+    val go = glassButton(a, "Go to Photos", true)
     go.setOnClickListener { sh.dismiss(); onGo() }
     root.addView(go, FrameLayout.LayoutParams(MP, a.dp(52), Gravity.BOTTOM).apply { setMargins(a.dp(18), 0, a.dp(18), a.dp(18)) })
 }
@@ -843,14 +833,7 @@ fun showInputAlert(
     a.sheetStack.add(dismiss)
 
     val br = LinearLayout(a)
-    fun btn(label: String, bold: Boolean, act: () -> Unit): TextView {
-        val b = a.tv(label, 16f, if (bold) BLUE else a.cFg, bold)
-        b.gravity = Gravity.CENTER
-        b.background = GradientDrawable().apply { setColor(if (a.isDark) 0x33FFFFFF else 0x14000000); cornerRadius = a.dpf(24) }
-        b.springPress(0.95f)
-        b.setOnClickListener { act() }
-        return b
-    }
+    fun btn(label: String, bold: Boolean, act: () -> Unit): View = glassButton(a, label, bold, false, act)
     br.addView(btn("Cancel", false) { dismiss() }, LinearLayout.LayoutParams(0, a.dp(48), 1f))
     br.addView(btn(okLabel, true) { val v = et.text.toString(); dismiss(); onOk(v) }, LinearLayout.LayoutParams(0, a.dp(48), 1f).apply { leftMargin = a.dp(8) })
     col.addView(br, LinearLayout.LayoutParams(MP, WC))

@@ -90,6 +90,31 @@ class GlassView(c: Context) : View(c) {
     /** Warna dasar di belakang kaca; null = ikut tema. Layar yang selalu hitam (Viewer) mengisi hitam. */
     var baseColor: Int? = null
 
+    /** Glass.interactive: kaca bereaksi saat disentuh (cahaya mengikuti jari + sedikit terang). */
+    var interactive = false
+
+    /** Glass.identity: tanpa efek kaca, isi di belakang tidak diubah. */
+    var identity = false
+    private var pressK = 0f
+    private var pressT = 0f
+    private var pxT = 0f
+    private var pyT = 0f
+    private val pTouch = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val touchM = android.graphics.Matrix()
+    private val touchShader = android.graphics.RadialGradient(
+        0f, 0f, 100f, intArrayOf(0xFFFFFFFF.toInt(), 0x66FFFFFF, 0x00FFFFFF),
+        floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP
+    )
+
+    /** Dipanggil parent saat sentuhan: koordinat dalam ruang view ini. */
+    fun touch(x: Float, y: Float, down: Boolean) {
+        if (!interactive) return
+        pxT = x; pyT = y
+        pressT = if (down) 1f else 0f
+        GlassHub.kick(400)
+        invalidate()
+    }
+
     private var bmp: Bitmap? = null
     private val cv = Canvas()
     private val loc = IntArray(2)
@@ -127,6 +152,7 @@ class GlassView(c: Context) : View(c) {
 
     init {
         pSpec.shader = specShader
+        pTouch.shader = touchShader
         pSpecRim.shader = specShader
         pSpecRim.style = Paint.Style.STROKE
         pShade.style = Paint.Style.STROKE
@@ -355,6 +381,7 @@ class GlassView(c: Context) : View(c) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        if (identity) return
         val r = rr()
         rect.set(0f, 0f, w, h)
         path.reset()
@@ -396,6 +423,20 @@ class GlassView(c: Context) : View(c) {
             specShader.setLocalMatrix(specM)
             pSpec.alpha = (255 * (0.10f + 0.16f * (1.1f - dLum)).coerceIn(0f, 0.30f)).toInt()
             c.drawRect(rect, pSpec)
+        }
+        if (interactive) {
+            pressK += (pressT - pressK) * 0.22f
+            if (pressK > 0.01f) {
+                // reaksi sentuh ala Liquid Glass interactive: cahaya mengikuti jari + kaca sedikit terang
+                c.drawColor(((pressK * 0x1A).toInt() shl 24) or 0x00FFFFFF)
+                val rad = max(w, h) * 0.75f
+                touchM.setScale(rad / 100f, rad / 100f)
+                touchM.postTranslate(pxT, pyT)
+                touchShader.setLocalMatrix(touchM)
+                pTouch.alpha = (255 * 0.38f * pressK).toInt().coerceIn(0, 255)
+                c.drawRect(rect, pTouch)
+            }
+            if (pressK > 0.01f || pressT > 0f) GlassHub.kick(120)
         }
         if (!blurMode) {
             pEdge.strokeWidth = context.dpf(5)
@@ -547,6 +588,7 @@ class GlassBtn(
         clipChildren = false
         bg.source = src
         if (dark) { bg.tint = 0x2AFFFFFF; bg.baseColor = Color.BLACK }
+        bg.interactive = true
         addView(bg, FrameLayout.LayoutParams(MP, MP))
         val row = LinearLayout(c)
         row.gravity = Gravity.CENTER
@@ -578,6 +620,10 @@ class GlassBtn(
             MotionEvent.ACTION_DOWN -> animate().scaleX(1.08f).scaleY(1.08f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
                 animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(OvershootInterpolator(2.6f)).start()
+        }
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> bg.touch(ev.x, ev.y, true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> bg.touch(ev.x, ev.y, false)
         }
         GlassHub.kick(500)
         return super.dispatchTouchEvent(ev)
@@ -616,6 +662,7 @@ class LiquidTabs(
         if (dark) { bar.tint = 0x2AFFFFFF; bar.baseColor = Color.BLACK; thumb.baseColor = Color.BLACK }
         thumb.tint = if (dark || c.isDark) 0x40FFFFFF else 0x38FFFFFF
         thumb.strong = 1.0f
+        thumb.interactive = true
         thumb.elevation = c.dpf(16)
         addView(bar, FrameLayout.LayoutParams(MP, MP))
         val m = c.dp(4)
@@ -728,9 +775,14 @@ class LiquidTabs(
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 grab = true; popT = 1.22f; target = clampX(e.x); start()
+                thumb.touch(thumb.width / 2f, thumb.height / 2f, true)
             }
-            MotionEvent.ACTION_MOVE -> target = clampX(e.x)
+            MotionEvent.ACTION_MOVE -> {
+                target = clampX(e.x)
+                thumb.touch(thumb.width / 2f, thumb.height / 2f, true)
+            }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                thumb.touch(thumb.width / 2f, thumb.height / 2f, false)
                 grab = false; popT = 1f
                 val p = (target - tabW / 2f) / tabW + vel * 0.12f
                 sel = p.roundToInt().coerceIn(0, n - 1)
@@ -902,7 +954,51 @@ fun showGlassMenuMI(root: FrameLayout, src: View, anchor: View, items: List<MI>)
         box.pivotX = box.width.toFloat()
         box.pivotY = 0f
         box.scaleX = 0.3f; box.scaleY = 0.3f; box.alpha = 0f
-        box.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320).setInterpolator(OvershootInterpolator(1.4f)).start()
+        box.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(380).setInterpolator(Spring.snappy()).start()
         GlassHub.kick(500)
     }
+}
+
+/**
+ * Tombol kaca ala GlassButtonStyle (.glass) dan GlassProminentButtonStyle (.glassProminent):
+ * prominent = kaca ber-tint biru (aksi utama), biasa = kaca bening. Interactive: cahaya mengikuti jari + pegas.
+ */
+fun glassButton(c: Context, label: String, prominent: Boolean, danger: Boolean = false, onClick: () -> Unit = {}): FrameLayout {
+    val f = FrameLayout(c)
+    f.clipChildren = false
+    val g = GlassView(c)
+    g.interactive = true
+    g.elevation = c.dpf(1)
+    g.tint = when {
+        prominent && danger -> 0xE0FF3B30.toInt()
+        prominent -> 0xE00A84FF.toInt()
+        c.isDark -> 0x33FFFFFF
+        else -> 0x1F000000
+    }
+    f.addView(g, FrameLayout.LayoutParams(MP, MP))
+    val col = when {
+        prominent -> Color.WHITE
+        danger -> 0xFFFF3B30.toInt()
+        else -> c.cFg
+    }
+    val t = c.tv(label, 16f, col, prominent)
+    t.gravity = Gravity.CENTER
+    t.elevation = c.dpf(4)
+    f.addView(t, FrameLayout.LayoutParams(MP, MP))
+    f.setOnClickListener { onClick() }
+    f.setOnTouchListener { v, e ->
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                g.touch(e.x, e.y, true)
+                v.animate().scaleX(1.05f).scaleY(1.05f).setDuration(140).setInterpolator(DecelerateInterpolator()).start()
+            }
+            MotionEvent.ACTION_MOVE -> g.touch(e.x, e.y, true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                g.touch(e.x, e.y, false)
+                v.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(OvershootInterpolator(2.6f)).start()
+            }
+        }
+        false
+    }
+    return f
 }
